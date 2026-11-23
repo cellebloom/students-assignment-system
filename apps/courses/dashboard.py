@@ -5,10 +5,10 @@ from django.utils import timezone
 from django.views.generic import TemplateView
 
 from apps.accounts.services import get_display_name, get_role
-from apps.assignments.models import Assignment
-from apps.plagiarism.models import PlagiarismTask
+from apps.assignments.models import Assignment, AssignmentRecipient, RecipientStatus
 from apps.submissions.models import Submission
 
+from .models import CourseMember, MemberRole, MemberStatus
 from .services import list_courses_for
 
 
@@ -23,17 +23,9 @@ def overview_data(user):
         submissions = submissions.filter(student=user)
     submitted_ids = set(submissions.values_list("assignment_id", flat=True))
     pending = assignments.filter(status="published").exclude(pk__in=submitted_ids)
-    if teacher:
-        metrics = [("我的课程", courses.count(), "门课程"),
-                   ("已发布作业", assignments.filter(status="published").count(), "份进行中"),
-                   ("收到的提交", submissions.count(), "份学生作业"),
-                   ("已完成查重", PlagiarismTask.objects.filter(assignment__in=assignments, status="completed").count(), "次检测")]
-    else:
-        metrics = [("我的课程", courses.count(), "门课程"), ("待提交作业", pending.count(), "份待完成"),
-                   ("已提交作业", submissions.count(), "份已提交"),
-                   ("即将截止", pending.filter(deadline__gte=timezone.now(), deadline__lte=timezone.now() + timezone.timedelta(days=7)).count(), "份 · 未来 7 天")]
     return {"is_teacher": teacher, "overview_courses": courses, "overview_assignments": assignments,
-            "submitted_ids": submitted_ids, "metrics": metrics, "display_name": get_display_name(user)}
+            "overview_submissions": submissions, "pending_assignments": pending,
+            "submitted_ids": submitted_ids, "display_name": get_display_name(user)}
 
 
 def decorate_assignments(items, data):
@@ -64,9 +56,76 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         for course in courses:
             course.teacher_name = get_display_name(course.teacher)
         context["recent_courses"] = courses
-        context["recent_assignments"] = decorate_assignments(list(data["overview_assignments"].order_by("-created_at")[:6]), data)
-        context["updates"] = data["overview_assignments"].filter(status="published").order_by("-updated_at")[:4]
+        if data["is_teacher"]:
+            context.update(self._teacher_context(data))
+        else:
+            context.update(self._student_context(data))
         return context
+
+    @staticmethod
+    def _student_context(data):
+        pending = data["pending_assignments"].select_related("course").order_by("deadline")
+        recent_submissions = list(
+            data["overview_submissions"]
+            .select_related("assignment", "assignment__course")
+            .order_by("-latest_submitted_at")[:6]
+        )
+        return {
+            "pending_count": pending.count(),
+            "student_pending_assignments": decorate_assignments(list(pending[:8]), data),
+            "student_recent_submissions": recent_submissions,
+        }
+
+    @staticmethod
+    def _teacher_context(data):
+        summaries = []
+        for course in data["overview_courses"]:
+            course_assignments = list(Assignment.objects.filter(
+                course=course,
+                status__in=["published", "closed"],
+            ).order_by("deadline", "id"))
+            student_count = CourseMember.objects.filter(
+                course=course,
+                member_role=MemberRole.STUDENT,
+                status=MemberStatus.ACTIVE,
+            ).count()
+
+            assignment_summaries = []
+            for assignment in course_assignments:
+                required_count = AssignmentRecipient.objects.filter(
+                    assignment=assignment,
+                    status=RecipientStatus.REQUIRED,
+                ).count()
+                received_count = Submission.objects.filter(
+                    assignment=assignment,
+                    latest_version_no__isnull=False,
+                ).count()
+                completion_rate = min(round(received_count * 100 / required_count), 100) if required_count else 0
+                assignment_summaries.append({
+                    "assignment": assignment,
+                    "required_count": required_count,
+                    "received_count": received_count,
+                    "completion_rate": completion_rate,
+                })
+
+            summaries.append({
+                "course": course,
+                "student_count": student_count,
+                "assignment_count": len(assignment_summaries),
+                "assignments": assignment_summaries,
+            })
+
+        recent_submissions = list(
+            data["overview_submissions"]
+            .select_related("assignment", "assignment__course", "student", "student__profile")
+            .order_by("-latest_submitted_at")[:8]
+        )
+        for submission in recent_submissions:
+            submission.student_name = get_display_name(submission.student)
+        return {
+            "teacher_course_summaries": summaries,
+            "teacher_recent_submissions": recent_submissions,
+        }
 
 
 class AssignmentListPageView(LoginRequiredMixin, TemplateView):
