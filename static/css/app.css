@@ -121,6 +121,55 @@ a:focus-visible,button:focus-visible{outline:3px solid #aab9ff;outline-offset:3p
 .flow-grid span{font-size:11px;color:#9c91c9;display:block;margin-bottom:10px;font-weight:650;letter-spacing:1px}
 .flow-grid strong{font-size:12px;display:block;font-weight:550}
 .flow-grid p{font-size:10px;margin:6px 0 0;color:#a1a8b7}
+.heading-note{font-size:10px;color:#9ba4b5;margin:5px 0 0}
+.heading-count{display:inline-grid;place-items:center;min-width:25px;height:25px;margin-left:7px;padding:0 7px;border-radius:20px;background:#eef2ff;color:#5872d2;font-size:12px}
+.teacher-dashboard .study-hero{background:linear-gradient(115deg,#eaf6f4,#e8f1f5 52%,#c9dbe5)}
+.teacher-dashboard .hero-copy .eyebrow{color:#3c817b}
+.teacher-dashboard .art-book{background:#537f8c;border-color:#466f7b}
+.course-submission-panel{margin-bottom:24px}
+.teacher-course-grid{display:grid;grid-template-columns:1fr;gap:15px;padding:0 24px 24px}
+.teacher-course-summary{border:1px solid #e8edf3;border-radius:10px;padding:19px;color:var(--ink)}
+.course-summary-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:15px;border-bottom:1px solid #eef1f5}
+.course-summary-top h3{font-size:14px;margin:5px 0 0;font-weight:650}
+.course-summary-top p{font-size:9px;color:#9aa3b1;margin:4px 0 0}
+.course-code{font-size:9px;letter-spacing:1px;color:#648c92;background:#edf7f5;padding:3px 7px;border-radius:4px}
+.course-detail-link{font-size:10px;white-space:nowrap;color:#648c92}
+.assignment-submit-list{display:grid}
+.assignment-submit-row{display:grid;grid-template-columns:minmax(0,1fr) 120px;align-items:center;gap:20px;padding:16px 4px;border-bottom:1px solid #f0f2f6;color:var(--ink)}
+.assignment-submit-row:last-child{border-bottom:0;padding-bottom:2px}
+.assignment-submit-row:hover{color:var(--ink);background:#fbfcfe}
+.assignment-submit-main{min-width:0}
+.assignment-title-line{display:flex;align-items:center;gap:9px}
+.assignment-title-line h4{font-size:12px;font-weight:600;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.assignment-submit-main>p{font-size:9px;color:#9aa3b1;margin:4px 0 0}
+.assignment-submit-count{text-align:right;border-left:1px solid #eef1f5;padding-left:18px}
+.assignment-submit-count strong{font-size:22px;line-height:1;color:#315c68}
+.assignment-submit-count span{font-size:10px;color:#7f8999}
+.assignment-submit-count small{display:block;color:#6f87c9;font-size:9px;margin-top:5px}
+.course-empty-assignments{text-align:center;color:#9aa3b1;font-size:11px;padding:25px 10px 8px}
+.submission-progress{height:6px;border-radius:6px;background:#edf2f3;overflow:hidden;margin:13px 0}
+.submission-progress span{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#69a99e,#648fc2)}
+.course-summary-meta{display:flex;justify-content:space-between;gap:8px;color:#9aa3b1;font-size:9px}
+.teacher-work-grid,.student-work-grid,.student-lower-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-bottom:24px}
+.work-list{padding:0 24px 14px}
+.work-item{display:flex;align-items:center;gap:12px;min-height:65px;padding:12px 0;border-bottom:1px solid #f1f3f7;color:var(--ink)}
+.work-item:last-child{border-bottom:0}
+.work-item>div{min-width:0;flex:1}
+.work-item h3{font-size:12px;font-weight:550;margin:0 0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.work-item p{font-size:10px;color:#9aa3b2;margin:0}
+.work-state{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;flex:0 0 auto;font-size:12px;font-weight:700}
+.work-state.pending{background:#fff5df;color:#bc8b35}
+.work-state.submitted{background:#eaf7f2;color:#529a87}
+.work-state.received{background:#e9f5f3;color:#498d87}
+.student-entry-grid,.teacher-entry-grid{grid-template-columns:repeat(2,1fr);padding-bottom:24px}
+.compact-course-list{padding:0 24px 14px}
+.compact-course{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid #f1f3f7;color:var(--ink)}
+.compact-course:last-child{border-bottom:0}
+.compact-course-mark{display:grid;place-items:center;width:40px;height:40px;border-radius:9px;color:#fff;font-size:10px;font-weight:700;letter-spacing:.5px;background:#8c9bc0}
+.compact-course>div{flex:1;min-width:0}
+.compact-course h3{font-size:12px;margin:0 0 3px;font-weight:600}
+.compact-course p{font-size:10px;color:#9aa3b2;margin:0}
+.span-all{grid-column:1/-1}
 .app-footer{padding:28px 0 24px;display:flex;justify-content:space-between;font-size:10px;color:#aab0bf}
 .footer-dot{margin:0 10px}
 .page-heading{display:flex;justify-content:space-between;align-items:center;margin:8px 0 28px;gap:20px}
@@ -192,6 +241,7 @@ h5{font-size:16px}
 .metric-hint{display:block;margin:3px 0 0}
 .course-grid{gap:16px}
 .course-tile-body{padding:18px}
+.teacher-course-grid{grid-template-columns:1fr}
 }
 
 @media(max-width:800px){.app-nav{flex-wrap:wrap;gap:10px;padding-top:14px;padding-bottom:10px}
@@ -206,6 +256,7 @@ h5{font-size:16px}
 .overview-grid,.lower-grid{grid-template-columns:1fr}
 .course-grid{grid-template-columns:repeat(2,1fr)}
 .flow-grid{grid-template-columns:repeat(2,1fr)}
+.teacher-work-grid,.student-work-grid,.student-lower-grid{grid-template-columns:1fr}
 .welcome-line>span:last-child{display:none}
 .nav-tagline{font-size:10px}
 .overview-grid{gap:18px;margin-bottom:18px}
@@ -242,6 +293,14 @@ h5{font-size:16px}
 .entry-card h3{font-size:11px}
 .entry-card p{font-size:9px}
 .entry-icon{width:28px;height:28px}
+.teacher-course-grid{grid-template-columns:1fr;padding:0 18px 18px}
+.teacher-course-summary{padding:16px}
+.work-list,.compact-course-list{padding-left:18px;padding-right:18px}
+.work-item .status-pill{display:none}
+.course-summary-meta{font-size:8px}
+.assignment-submit-row{grid-template-columns:1fr;gap:8px}
+.assignment-submit-count{text-align:left;border-left:0;padding-left:0;display:flex;align-items:baseline;gap:5px}
+.assignment-submit-count small{margin-left:auto}
 .study-tip{padding:18px}
 .activity-list,.recent-course-list{padding-left:18px;padding-right:18px}
 .flow-grid{padding:0 18px 18px;gap:10px}
