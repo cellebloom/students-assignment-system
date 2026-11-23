@@ -1,0 +1,74 @@
+"""course and course_member tables (04 §4.2, §4.3)."""
+from __future__ import annotations
+
+from django.conf import settings
+from django.db import models
+
+
+class CourseStatus(models.TextChoices):
+    ACTIVE = "active", "进行中"
+    ARCHIVED = "archived", "已归档"
+
+
+class MemberRole(models.TextChoices):
+    STUDENT = "student", "学生"
+    ASSISTANT = "assistant", "助教"
+
+
+class MemberStatus(models.TextChoices):
+    ACTIVE = "active", "已加入"
+    REMOVED = "removed", "已移出"
+
+
+class Course(models.Model):
+    code = models.CharField("课程代码", max_length=30, unique=True)
+    name = models.CharField("课程名称", max_length=120)
+    semester = models.CharField("学期", max_length=30)
+    teacher = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="taught_courses",
+        verbose_name="负责教师",
+    )
+    status = models.CharField(
+        "状态", max_length=20, choices=CourseStatus.choices, default=CourseStatus.ACTIVE, db_index=True
+    )
+    created_at = models.DateTimeField("创建时间", auto_now_add=True)
+
+    class Meta:
+        db_table = "course"
+        verbose_name = "课程"
+        verbose_name_plural = "课程"
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["teacher", "status"], name="idx_course_teacher_status")]
+
+    def __str__(self) -> str:
+        return f"{self.code} {self.name}"
+
+
+class CourseMember(models.Model):
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="members", verbose_name="课程")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="course_memberships",
+        verbose_name="成员",
+    )
+    member_role = models.CharField("成员角色", max_length=20, choices=MemberRole.choices, default=MemberRole.STUDENT)
+    status = models.CharField(
+        "状态", max_length=20, choices=MemberStatus.choices, default=MemberStatus.ACTIVE, db_index=True
+    )
+    joined_at = models.DateTimeField("加入时间", auto_now_add=True)
+
+    class Meta:
+        db_table = "course_member"
+        verbose_name = "课程成员"
+        verbose_name_plural = "课程成员"
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(fields=["course", "user"], name="uk_course_member"),
+        ]
+        indexes = [models.Index(fields=["course", "status"], name="idx_member_course_status")]
+
+    def __str__(self) -> str:
+        return f"{self.course_id}:{self.user_id}"

@@ -1,0 +1,33 @@
+"""Server-rendered assignment page (T15)."""
+from __future__ import annotations
+
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import PermissionDenied
+from django.http import Http404
+from django.views.generic import TemplateView
+
+from apps.courses.services import is_course_teacher
+from apps.submissions.services import get_my_submission
+from config.api import NotFoundError, PermissionError
+
+from .services import ensure_assignment_access, get_assignment_or_404
+
+
+class AssignmentDetailPageView(LoginRequiredMixin, TemplateView):
+    template_name = "assignments/assignment_detail.html"
+    login_url = "/login/"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        try:
+            assignment = get_assignment_or_404(self.kwargs["assignment_id"])
+            ensure_assignment_access(self.request.user, assignment)
+        except NotFoundError as exc:
+            raise Http404(str(exc)) from exc
+        except PermissionError as exc:
+            raise PermissionDenied(str(exc)) from exc
+        context["assignment"] = assignment
+        context["course"] = assignment.course
+        context["is_teacher"] = is_course_teacher(self.request.user, assignment.course)
+        context["my_submission"] = None if context["is_teacher"] else get_my_submission(self.request.user, assignment)
+        return context

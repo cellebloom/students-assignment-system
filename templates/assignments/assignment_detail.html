@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ assignment.title }}{% endblock %}
+{% block content %}
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{% url 'course-list' %}">我的课程</a></li>
+    <li class="breadcrumb-item"><a href="{% url 'course-detail' course.id %}">{{ course.name }}</a></li>
+    <li class="breadcrumb-item active">{{ assignment.title }}</li>
+  </ol>
+</nav>
+
+<div class="card mb-3">
+  <div class="card-body">
+    <h4 class="card-title">{{ assignment.title }}</h4>
+    <p class="text-muted mb-2">
+      截止：{{ assignment.deadline|date:"Y-m-d H:i" }} ·
+      状态：{{ assignment.get_status_display }} ·
+      迟交规则：{{ assignment.get_late_policy_display }} ·
+      上限：{{ assignment.max_file_size_mb }}MB ·
+      允许：{{ assignment.allowed_extensions|join:", " }}
+    </p>
+    <p class="mb-0">{{ assignment.description|linebreaksbr }}</p>
+    {% if assignment.attachment %}
+    <div class="mt-3">
+      <strong>作业附件：</strong>
+      <a href="{% url 'api-assignment-attachment-download' assignment.pk %}">{{ assignment.attachment_name }}</a>
+      <span class="text-muted">（{{ assignment.attachment_size|filesizeformat }}，点击下载）</span>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<p class="small text-muted">本页时间均为北京时间（UTC+8）。</p>
+<div id="page-alert" class="alert d-none"></div>
+
+{% if is_teacher %}
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>学生提交的作业</span>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="refresh-submissions">刷新提交</button>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm mb-0 align-middle">
+      <thead><tr><th>学生</th><th>账号</th><th>提交状态</th><th>最新作业文件</th><th>提交时间</th><th>操作</th></tr></thead>
+      <tbody id="submission-rows"><tr><td colspan="6" class="text-muted p-3">加载中…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="card-footer d-flex justify-content-between align-items-center">
+    <span id="submission-page-info" class="text-muted" aria-live="polite"></span>
+    <div>
+      <button type="button" id="submission-prev" class="btn btn-sm btn-outline-secondary" disabled>上一页</button>
+      <button type="button" id="submission-next" class="btn btn-sm btn-outline-secondary" disabled>下一页</button>
+    </div>
+  </div>
+</div>
+<div class="card mb-3"><div class="card-body">
+  <h5>学生作业查重</h5>
+  <p>比较每名学生最新有效版本；相似度仅供教师复核，不等于抄袭判定。</p>
+  <label>提醒阈值（0—1） <input id="threshold" type="number" value="0.8" min="0" max="1" step="0.05"></label>
+  <button id="run-check" class="btn btn-primary">新建并执行查重</button>
+  <button id="load-check" class="btn btn-outline-secondary">查看最近结果</button>
+  <pre id="check-result" class="mt-3" style="white-space:pre-wrap"></pre>
+</div></div>
+<div class="card mb-3">
+  <div class="card-header">提交统计</div>
+  <div class="card-body" id="stats-body"><span class="text-muted">加载中…</span></div>
+</div>
+{% else %}
+<div class="card mb-3">
+  <div class="card-header">我的提交</div>
+  <div class="card-body">
+    <div id="my-submission" class="mb-3 text-muted">加载中…</div>
+    <form id="upload-form" class="row g-2 align-items-end">
+      <div class="col-auto">
+        <label class="form-label" for="upload-file">选择文件</label>
+        <input class="form-control" id="upload-file" type="file" required>
+      </div>
+      <div class="col-auto">
+        <button class="btn btn-primary" type="submit" id="btn-upload">上传作业</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+<div class="card{% if is_teacher %} d-none{% endif %}" id="version-card">
+  <div class="card-header" id="versions-heading">历史版本</div>
+  <div class="card-body p-0 table-responsive">
+    <table class="table table-sm mb-0 align-middle">
+      <thead><tr><th>版本</th><th>文件名</th><th>大小</th><th>迟交</th><th>提交时间</th><th></th></tr></thead>
+      <tbody id="version-rows"><tr><td colspan="6" class="text-muted p-3">加载中…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="card-footer d-flex justify-content-between align-items-center">
+    <span id="version-page-info" class="text-muted" aria-live="polite"></span>
+    <div>
+      <button type="button" id="version-prev" class="btn btn-sm btn-outline-secondary" disabled>上一页</button>
+      <button type="button" id="version-next" class="btn btn-sm btn-outline-secondary" disabled>下一页</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+window.ASSIGNMENT_ID = {{ assignment.id }};
+window.IS_TEACHER = {{ is_teacher|yesno:"true,false" }};
+window.MY_SUBMISSION_ID = {{ my_submission.id|default:"null" }};
+</script>
+<script src="{% static 'js/assignment_detail.js' %}?v=20261118-3"></script>
+<script src="{% static 'js/plagiarism.js' %}"></script>
+{% endblock %}

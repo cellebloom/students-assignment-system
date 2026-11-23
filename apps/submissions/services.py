@@ -1,0 +1,377 @@
+"""Submission services (FR05-FR07).
+
+The service layer owns every business rule so views and API views only adapt
+input/output (AI-04, R03). Upload failures never produce a valid version and
+never count as a submission (AI-12, R07).
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+import mimetypes
+import os
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+
+from django.conf import settings
+from django.db import IntegrityError, transaction
+from django.db.models import F, Max, Prefetch
+from django.utils import timezone
+
+from apps.accounts.services import get_display_name
+from apps.assignments.models import Assignment, AssignmentRecipient, AssignmentStatus, LatePolicy
+from apps.audit.services import log_operation
+from apps.courses.models import CourseMember, MemberStatus
+from apps.courses.services import ensure_course_access, ensure_course_teacher, is_course_teacher
+from config.api import BusinessError, ConflictError, ErrorCode, NotFoundError, PermissionError
+
+from .models import ParseStatus, Submission, SubmissionStatus, SubmissionVersion
+
+logger = logging.getLogger(__name__)
+
+ALLOWED_MIME_TYPES = {
+    "pdf": {"application/pdf"},
+    "doc": {"application/msword", "application/octet-stream"},
+    "docx": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/zip"},
+    "txt": {"text/plain", "application/octet-stream"},
+    "md": {"text/markdown", "text/plain", "application/octet-stream"},
+    "zip": {"application/zip", "application/x-zip-compressed", "application/octet-stream"},
+}
+CHUNK_SIZE = 64 * 1024
+MAX_ORIGINAL_NAME = 255
+
+
+@dataclass
+class StoredUpload:
+    relative_path: str
+    size: int
+    sha256: str
+    extension: str
+
+
+def get_my_submission(user, assignment: Assignment):
+    return Submission.objects.filter(assignment=assignment, student=user).first()
+
+
+def list_submissions(user, assignment: Assignment):
+    """List submitted work for its course teacher, including former course members."""
+    ensure_course_teacher(user, assignment.course)
+    return (
+        Submission.objects.filter(assignment=assignment, latest_version_no__isnull=False)
+        .select_related("student", "student__profile")
+        .prefetch_related(
+            Prefetch(
+                "versions",
+                queryset=SubmissionVersion.objects.filter(version_no=F("submission__latest_version_no")),
+                to_attr="listed_latest_versions",
+            )
+        )
+        .order_by("student__username", "pk")
+    )
+
+
+def get_submission_or_404(submission_id: int) -> Submission:
+    try:
+        return Submission.objects.select_related("assignment", "assignment__course", "student").get(pk=submission_id)
+    except Submission.DoesNotExist as exc:
+        raise NotFoundError("提交记录不存在或对当前用户不可见") from exc
+
+
+def get_version_or_404(version_id: int) -> SubmissionVersion:
+    try:
+        return SubmissionVersion.objects.select_related(
+            "submission", "submission__assignment", "submission__assignment__course", "submission__student"
+        ).get(pk=version_id)
+    except SubmissionVersion.DoesNotExist as exc:
+        raise NotFoundError("提交版本不存在或对当前用户不可见") from exc
+
+
+def is_owner_or_teacher(user, submission: Submission) -> bool:
+    if submission.student_id == user.pk:
+        return True
+    return is_course_teacher(user, submission.assignment.course)
+
+
+def ensure_version_access(user, version: SubmissionVersion) -> None:
+    """Download/history authorisation: owner or course teacher only (ARCH §8, R08)."""
+    if not is_owner_or_teacher(user, version.submission):
+        raise PermissionError("没有访问该提交版本的权限")
+
+
+def is_recipient(user, assignment: Assignment) -> bool:
+    if AssignmentRecipient.objects.filter(assignment=assignment, student=user).exists():
+        return True
+    return CourseMember.objects.filter(
+        course=assignment.course, user=user, status=MemberStatus.ACTIVE, member_role="student"
+    ).exists()
+
+
+def ensure_can_submit(user, assignment: Assignment) -> None:
+    ensure_course_access(user, assignment.course)
+    if is_course_teacher(user, assignment.course):
+        raise PermissionError("教师账号不能提交作业")
+    if assignment.status != AssignmentStatus.PUBLISHED:
+        raise BusinessError("作业当前状态不允许提交", ErrorCode.ASSIGNMENT_CLOSED, fields={"status": [assignment.status]})
+    if not is_recipient(user, assignment):
+        raise BusinessError("当前账号不在该作业的应交名单内", ErrorCode.NOT_ENROLLED)
+
+
+def validate_extension(assignment: Assignment, filename: str) -> str:
+    suffix = Path(filename).suffix.lower().lstrip(".")
+    if not suffix:
+        raise BusinessError("文件缺少扩展名", ErrorCode.FILE_TYPE_NOT_ALLOWED, fields={"file": ["缺少扩展名"]})
+    if suffix not in assignment.extensions:
+        raise BusinessError(
+            "文件类型不在允许范围内",
+            ErrorCode.FILE_TYPE_NOT_ALLOWED,
+            fields={"file": [f"允许的扩展名：{', '.join(assignment.extensions)}"]},
+        )
+    return suffix
+
+
+def validate_mime(extension: str, content_type: str | None) -> None:
+    """Server-side MIME check; browsers often send generic types, so keep a whitelist."""
+    allowed = ALLOWED_MIME_TYPES.get(extension)
+    if not allowed:
+        raise BusinessError("不支持的文件类型", ErrorCode.FILE_TYPE_NOT_ALLOWED, fields={"file": [extension]})
+    if content_type and content_type.split(";")[0].strip().lower() not in allowed:
+        raise BusinessError(
+            "文件内容类型与扩展名不匹配",
+            ErrorCode.FILE_TYPE_NOT_ALLOWED,
+            fields={"file": [f"检测到 {content_type}"]},
+        )
+
+
+def validate_size(assignment: Assignment, uploaded_file) -> None:
+    limit_mb = min(assignment.max_file_size_mb or settings.MAX_UPLOAD_MB, settings.MAX_UPLOAD_MB)
+    limit_bytes = limit_mb * 1024 * 1024
+    if uploaded_file.size is None or uploaded_file.size <= 0:
+        raise BusinessError("上传文件为空", ErrorCode.UPLOAD_INCOMPLETE, fields={"file": ["文件为空"]})
+    if uploaded_file.size > limit_bytes:
+        raise BusinessError(
+            "文件超过大小限制",
+            ErrorCode.FILE_TOO_LARGE,
+            413,
+            fields={"file": [f"上限 {limit_mb}MB"]},
+        )
+
+
+def storage_directory(assignment: Assignment, student_id: int) -> Path:
+    today = timezone.localdate()
+    return (
+        Path(settings.MEDIA_ROOT)
+        / "submissions"
+        / str(assignment.course_id)
+        / str(assignment.pk)
+        / str(student_id)
+        / today.strftime("%Y/%m")
+    )
+
+
+def store_upload(uploaded_file, assignment: Assignment, student_id: int, extension: str) -> StoredUpload:
+    """Stream the upload to disk, hashing while writing (no full-file memory load)."""
+    directory = storage_directory(assignment, student_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    safe_name = f"{uuid.uuid4().hex}.{extension}"
+    absolute_path = directory / safe_name
+    digest = hashlib.sha256()
+    size = 0
+
+    try:
+        with open(absolute_path, "wb") as target:
+            for chunk in uploaded_file.chunks(CHUNK_SIZE):
+                if not chunk:
+                    continue
+                digest.update(chunk)
+                size += len(chunk)
+                target.write(chunk)
+    except OSError as exc:
+        logger.exception("Failed to persist upload for assignment %s", assignment.pk)
+        if absolute_path.exists():
+            absolute_path.unlink(missing_ok=True)
+        raise BusinessError("文件保存失败，请重试", ErrorCode.UPLOAD_INCOMPLETE, 400, {"file": ["写入失败"]}) from exc
+
+    if size != uploaded_file.size:
+        absolute_path.unlink(missing_ok=True)
+        raise BusinessError("上传未完成，文件大小不一致", ErrorCode.UPLOAD_INCOMPLETE, fields={"file": ["大小不一致"]})
+
+    relative = absolute_path.relative_to(Path(settings.MEDIA_ROOT)).as_posix()
+    return StoredUpload(relative_path=relative, size=size, sha256=digest.hexdigest(), extension=extension)
+
+
+def sanitize_original_name(name: str) -> str:
+    """Keep the original name only for display; strip any path component."""
+    base = os.path.basename(name or "upload")
+    base = base.replace("\\", "_").replace("/", "_")
+    return base[:MAX_ORIGINAL_NAME] or "upload"
+
+
+def determine_lateness(assignment: Assignment) -> tuple[bool, bool]:
+    """Return (is_late, allowed). Reject policy blocks late uploads (04 §4.4)."""
+    now = timezone.now()
+    if now <= assignment.deadline:
+        return False, True
+    if assignment.late_policy == LatePolicy.REJECT:
+        return True, False
+    if assignment.late_policy == LatePolicy.ALLOW:
+        return False, True
+    return True, True
+
+
+def submit_version(*, user, assignment: Assignment, uploaded_file, request=None) -> SubmissionVersion:
+    """Create a new immutable version (05 §4.3). Never overwrites history."""
+    ensure_can_submit(user, assignment)
+    if uploaded_file is None:
+        raise BusinessError("未接收到上传文件", ErrorCode.UPLOAD_INCOMPLETE, fields={"file": ["必填"]})
+
+    original_name = sanitize_original_name(getattr(uploaded_file, "name", ""))
+    extension = validate_extension(assignment, original_name)
+    validate_mime(extension, getattr(uploaded_file, "content_type", None))
+    validate_size(assignment, uploaded_file)
+
+    is_late, late_allowed = determine_lateness(assignment)
+    if not late_allowed:
+        raise BusinessError("作业已截止，当前规则不允许补交", ErrorCode.ASSIGNMENT_CLOSED, fields={"deadline": ["已截止"]})
+
+    stored = store_upload(uploaded_file, assignment, user.pk, extension)
+    submitted_at = timezone.now()
+
+    try:
+        with transaction.atomic():
+            submission, _ = Submission.objects.select_for_update().get_or_create(
+                assignment=assignment, student=user
+            )
+            if not assignment.allow_resubmit and submission.latest_version_no is not None:
+                raise BusinessError("该作业不允许重交", ErrorCode.RESUBMIT_NOT_ALLOWED)
+
+            last_no = submission.versions.aggregate(Max("version_no"))["version_no__max"] or 0
+            version_no = last_no + 1
+            version = SubmissionVersion.objects.create(
+                submission=submission,
+                version_no=version_no,
+                original_name=original_name,
+                file_path=stored.relative_path,
+                file_size=stored.size,
+                sha256=stored.sha256,
+                parse_status=ParseStatus.PENDING,
+                is_valid=True,
+                is_late=is_late,
+                submitted_at=submitted_at,
+            )
+            submission.status = SubmissionStatus.LATE if is_late else SubmissionStatus.SUBMITTED
+            submission.latest_version_no = version_no
+            submission.first_submitted_at = submission.first_submitted_at or submitted_at
+            submission.latest_submitted_at = submitted_at
+            submission.save(
+                update_fields=["status", "latest_version_no", "first_submitted_at", "latest_submitted_at"]
+            )
+            log_operation(
+                user,
+                action="submission.create_version",
+                target_type="submission_version",
+                target_id=version.pk,
+                detail={"assignment_id": assignment.pk, "version_no": version_no, "is_late": is_late},
+                request=request,
+            )
+    except BusinessError:
+        remove_stored_file(stored.relative_path)
+        raise
+    except IntegrityError as exc:
+        remove_stored_file(stored.relative_path)
+        logger.warning("Concurrent version creation for submission: %s", exc)
+        raise ConflictError("版本号冲突，请重试", ErrorCode.VERSION_CONFLICT) from exc
+    except Exception:
+        remove_stored_file(stored.relative_path)
+        raise
+
+    return version
+
+
+def remove_stored_file(relative_path: str) -> None:
+    try:
+        absolute = Path(settings.MEDIA_ROOT) / relative_path
+        if absolute.exists():
+            absolute.unlink()
+    except OSError:  # pragma: no cover - best effort cleanup
+        logger.warning("Could not remove orphaned upload %s", relative_path)
+
+
+def list_versions(user, submission: Submission):
+    if not is_owner_or_teacher(user, submission):
+        raise PermissionError("没有访问该提交版本的权限")
+    return submission.versions.order_by("-version_no")
+
+
+def absolute_file_path(version: SubmissionVersion) -> Path:
+    path = Path(settings.MEDIA_ROOT) / version.file_path
+    if not path.exists():
+        raise NotFoundError("文件已丢失，请联系教师重新上传")
+    return path
+
+
+def content_type_for(version: SubmissionVersion) -> str:
+    guessed, _ = mimetypes.guess_type(version.original_name)
+    return guessed or "application/octet-stream"
+
+
+def submission_stats(assignment: Assignment) -> dict:
+    """FR07: submission statistics for the course teacher."""
+    recipients = AssignmentRecipient.objects.filter(assignment=assignment)
+    total_recipients = recipients.count()
+    submitted = Submission.objects.filter(
+        assignment=assignment, status__in=[SubmissionStatus.SUBMITTED, SubmissionStatus.LATE]
+    ).count()
+    late = Submission.objects.filter(assignment=assignment, status=SubmissionStatus.LATE).count()
+    pending = max(total_recipients - submitted, 0)
+    rate = round(submitted / total_recipients, 4) if total_recipients else 0.0
+    return {
+        "assignment_id": assignment.pk,
+        "recipient_count": total_recipients,
+        "submitted_count": submitted,
+        "not_submitted_count": pending,
+        "late_count": late,
+        "submission_rate": rate,
+        "version_count": SubmissionVersion.objects.filter(submission__assignment=assignment).count(),
+    }
+
+
+def serialize_version(version: SubmissionVersion) -> dict:
+    return {
+        "version_id": version.pk,
+        "submission_id": version.submission_id,
+        "version_no": version.version_no,
+        "original_name": version.original_name,
+        "file_size": version.file_size,
+        "sha256": version.sha256,
+        "parse_status": version.parse_status,
+        "is_valid": version.is_valid,
+        "is_late": version.is_late,
+        "submitted_at": version.submitted_at.isoformat() if version.submitted_at else None,
+    }
+
+
+def serialize_submission(submission: Submission | None) -> dict | None:
+    if submission is None:
+        return None
+    if hasattr(submission, "listed_latest_versions"):
+        latest = next(iter(submission.listed_latest_versions), None)
+    else:
+        latest = submission.latest_version
+    return {
+        "submission_id": submission.pk,
+        "assignment_id": submission.assignment_id,
+        "student_id": submission.student_id,
+        "status": submission.status,
+        "latest_version_no": submission.latest_version_no,
+        "first_submitted_at": submission.first_submitted_at.isoformat() if submission.first_submitted_at else None,
+        "latest_submitted_at": submission.latest_submitted_at.isoformat() if submission.latest_submitted_at else None,
+        "latest_version": serialize_version(latest) if latest else None,
+    }
+
+
+def serialize_teacher_submission(submission: Submission) -> dict:
+    data = serialize_submission(submission)
+    data["student_username"] = submission.student.get_username()
+    data["student_name"] = get_display_name(submission.student)
+    return data

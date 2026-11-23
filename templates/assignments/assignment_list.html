@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}作业列表 · 作业管理系统{% endblock %}
+{% block content %}
+<div class="page-heading"><div><span class="eyebrow">ASSIGNMENTS</span><h1>作业列表</h1><p>{% if is_teacher %}集中查看课程作业，跟进每一份学生提交。{% else %}每一次认真完成，都是成长的积累。{% endif %}</p></div><a class="btn btn-outline-primary" href="{% url 'course-list' %}">前往课程 ↗</a></div>
+<section class="panel"><div class="panel-heading"><h2>全部作业 <span class="count-label">{{ assignment_page.paginator.count }}</span></h2><form method="get" class="search-form"><input class="form-control" type="search" name="q" value="{{ search_query }}" placeholder="搜索作业标题" aria-label="搜索作业标题"><button class="btn btn-primary" type="submit">搜索</button></form></div>{% include "assignments/overview_table.html" with assignments=assignment_page %}
+<div class="list-pagination"><span>第 {{ assignment_page.number }} / {{ assignment_page.paginator.num_pages }} 页</span><div>{% if assignment_page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ assignment_page.previous_page_number }}&q={{ search_query|urlencode }}">上一页</a>{% endif %} {% if assignment_page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ assignment_page.next_page_number }}&q={{ search_query|urlencode }}">下一页</a>{% endif %}</div></div></section>
+{% endblock %}

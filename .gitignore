@@ -1,0 +1,46 @@
+# Environment and secrets
+.env
+*.env
+!*.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+env/
+ENV/
+
+# Database and uploads
+db.sqlite3
+db.sqlite3-journal
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+media/
+logs/
+*.log
+
+# Test and coverage artifacts
+.coverage
+.coverage.*
+htmlcov/
+.ruff_cache/
+
+# Static collection output
+staticfiles/
+
+# Editor and OS noise
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local extraction helpers, offline wheels and pip leftovers (not part of the code baseline)
+_extracted/
+_wheels/
+pip-*/

@@ -1,0 +1,10 @@
+{
+  "check": 0,
+  "migrations": 0,
+  "tests": 0,
+  "coverage": 0,
+  "smoke": 0,
+  "pages": 0,
+  "lint": 1,
+  "security": 1
+}

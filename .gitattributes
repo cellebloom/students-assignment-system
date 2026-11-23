@@ -1,0 +1,40 @@
+# Store LF in the repo, regardless of OS. Overrides core.autocrlf=true.
+* text=auto eol=lf
+
+# Source and docs: normalize to LF
+*.py    text eol=lf
+*.js    text eol=lf
+*.css   text eol=lf
+*.html  text eol=lf
+*.md    text eol=lf
+*.json  text eol=lf
+*.toml  text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.cfg   text eol=lf
+*.txt   text eol=lf
+
+# QA fixtures must stay byte-identical: several are deliberately broken
+# (invalid UTF-8, NUL bytes, lone CR, truncated zip) and are asserted on
+# by _scripts/verify_test_files.py and qa/test_files/MANIFEST.md.
+# This rule must come after *.txt so it wins (last match wins in gitattributes).
+qa/test_files/** binary
+# ...except its human-readable manifest, which is normal Markdown
+qa/test_files/MANIFEST.md text eol=lf
+
+# UTF-16LE console captures (coverage.py / jest-style output) - not LF text
+qa/week9/coverage.txt            binary
+qa/week9/plagiarism-coverage.txt binary
+
+# Binary assets: never diff, never convert
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.pdf   binary
+*.docx  binary
+*.xlsx  binary
+*.pptx  binary
+*.exe   binary
+*.sqlite3 binary

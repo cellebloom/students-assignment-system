@@ -1,0 +1,176 @@
+/* Assignment detail page: student uploads and teacher submission review. */
+(function (window, $) {
+  'use strict';
+
+  var assignmentId = window.ASSIGNMENT_ID;
+  var isTeacher = window.IS_TEACHER;
+  var statusText = { submitted: '已提交', late: '迟交', not_submitted: '未提交' };
+  var submissionPage = 1;
+  var versionPage = 1;
+  var selectedSubmissionId = null;
+  var versionRequest = 0;
+
+  function updatePager(prefix, data) {
+    var pages = Math.max(1, Math.ceil(data.total / data.page_size));
+    $('#' + prefix + '-page-info').text('共 ' + data.total + ' 条 · 第 ' + data.page + ' / ' + pages + ' 页');
+    $('#' + prefix + '-prev').prop('disabled', data.page <= 1);
+    $('#' + prefix + '-next').prop('disabled', data.page >= pages);
+  }
+
+  function loadSubmissions(page) {
+    $('#submission-prev, #submission-next, #refresh-submissions').prop('disabled', true);
+    $('#submission-rows').html('<tr><td colspan="6" class="text-muted p-3">加载中…</td></tr>');
+    Api.get('/api/v1/assignments/' + assignmentId + '/submissions/', { page: page || 1 })
+      .then(function (data) {
+        submissionPage = data.page;
+        updatePager('submission', data);
+        var rows = data.items || [];
+        $('#submission-rows').html(rows.length ? rows.map(function (item) {
+          var latest = item.latest_version;
+          var download = latest ? '/api/v1/versions/' + latest.version_id + '/download/' : '';
+          return '<tr>' +
+            '<td>' + Api.escape(item.student_name) + '</td>' +
+            '<td>' + Api.escape(item.student_username) + '</td>' +
+            '<td>' + Api.escape(statusText[item.status] || item.status) + '</td>' +
+            '<td>' + (latest ? '<a href="' + download + '">' + Api.escape(latest.original_name) +
+              '</a><div class="small text-muted">v' + Api.escape(latest.version_no) + ' · ' +
+              Api.formatBytes(latest.file_size) + '</div>' : '暂无有效文件') + '</td>' +
+            '<td>' + Api.escape(Api.formatDateTime(item.latest_submitted_at)) + '</td>' +
+            '<td class="text-nowrap">' + (latest ? '<a class="btn btn-sm btn-outline-primary me-1" href="' +
+              download + '">下载作业</a>' : '') +
+            '<button type="button" class="btn btn-sm btn-outline-secondary view-versions" data-submission-id="' +
+              item.submission_id + '">历史版本</button></td></tr>';
+        }).join('') : '<tr><td colspan="6" class="text-muted p-3">暂无学生提交作业</td></tr>');
+      })
+      .catch(function (err) {
+        $('#submission-rows').html('<tr><td colspan="6" class="text-muted p-3">加载失败，请点击“刷新提交”重试</td></tr>');
+        Api.showAlert('#page-alert', err.message);
+      })
+      .always(function () { $('#refresh-submissions').prop('disabled', false); });
+  }
+
+  function renderSubmission(submission) {
+    if (!submission || !submission.submission_id) {
+      $('#my-submission').text('尚未提交');
+      return;
+    }
+    var latest = submission.latest_version || {};
+    $('#my-submission').html(
+      '当前状态：<strong>' + Api.escape(statusText[submission.status] || submission.status) + '</strong> · ' +
+      '最新版本：v' + Api.escape(submission.latest_version_no) + ' · ' +
+      '文件：' + Api.escape(latest.original_name || '-') + ' · ' +
+      '提交时间：' + Api.escape(Api.formatDateTime(submission.latest_submitted_at))
+    );
+  }
+
+  function loadMySubmission() {
+    Api.get('/api/v1/assignments/' + assignmentId + '/submissions/me/')
+      .then(function (data) {
+        renderSubmission(data);
+        if (data && data.submission_id) {
+          loadVersions(data.submission_id);
+        } else {
+          $('#version-rows').html('<tr><td colspan="6" class="text-muted p-3">暂无提交版本</td></tr>');
+        }
+      })
+      .catch(function (err) {
+        $('#my-submission').text('提交信息加载失败，请刷新页面重试');
+        $('#version-rows').html('<tr><td colspan="6" class="text-muted p-3">历史版本未加载，请刷新页面重试</td></tr>');
+        Api.showAlert('#page-alert', err.message);
+      });
+  }
+
+  function loadVersions(submissionId, page) {
+    selectedSubmissionId = submissionId;
+    var request = ++versionRequest;
+    $('#version-card').removeClass('d-none');
+    $('#version-prev, #version-next').prop('disabled', true);
+    $('#version-rows').html('<tr><td colspan="6" class="text-muted p-3">加载中…</td></tr>');
+    Api.get('/api/v1/submissions/' + submissionId + '/versions/', { page: page || 1 })
+      .then(function (data) {
+        if (request !== versionRequest) { return; }
+        versionPage = data.page;
+        updatePager('version', data);
+        var rows = data.items || [];
+        if (!rows.length) {
+          $('#version-rows').html('<tr><td colspan="6" class="text-muted p-3">暂无提交版本</td></tr>');
+          return;
+        }
+        var html = rows.map(function (item) {
+          return '<tr>' +
+            '<td>v' + Api.escape(item.version_no) + '</td>' +
+            '<td>' + Api.escape(item.original_name) + '</td>' +
+            '<td>' + Api.formatBytes(item.file_size) + '</td>' +
+            '<td>' + (item.is_late ? '是' : '否') + '</td>' +
+            '<td>' + Api.escape(Api.formatDateTime(item.submitted_at)) + '</td>' +
+            '<td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="/api/v1/versions/' + item.version_id + '/download/">下载</a></td>' +
+            '</tr>';
+        }).join('');
+        $('#version-rows').html(html);
+      })
+      .catch(function (err) {
+        if (request !== versionRequest) { return; }
+        $('#version-rows').html('<tr><td colspan="6" class="text-muted p-3">版本加载失败，请重试</td></tr>');
+        Api.showAlert('#page-alert', err.message);
+      });
+  }
+
+  function loadStats() {
+    Api.get('/api/v1/assignments/' + assignmentId + '/submission-stats/')
+      .then(function (data) {
+        $('#stats-body').html(
+          '<div class="row text-center">' +
+          '<div class="col"><div class="fs-5">' + Api.escape(data.recipient_count) + '</div><small class="text-muted">应交</small></div>' +
+          '<div class="col"><div class="fs-5">' + Api.escape(data.submitted_count) + '</div><small class="text-muted">已交</small></div>' +
+          '<div class="col"><div class="fs-5">' + Api.escape(data.not_submitted_count) + '</div><small class="text-muted">未交</small></div>' +
+          '<div class="col"><div class="fs-5">' + Api.escape(data.late_count) + '</div><small class="text-muted">迟交</small></div>' +
+          '<div class="col"><div class="fs-5">' + (Math.round((data.submission_rate || 0) * 1000) / 10) + '%</div><small class="text-muted">提交率</small></div>' +
+          '<div class="col"><div class="fs-5">' + Api.escape(data.version_count) + '</div><small class="text-muted">版本数</small></div>' +
+          '</div>'
+        );
+      })
+      .catch(function (err) {
+        $('#stats-body').text('统计加载失败，请点击“刷新提交”重试');
+        Api.showAlert('#page-alert', err.message);
+      });
+  }
+
+  $(function () {
+    $('#version-prev').on('click', function () { loadVersions(selectedSubmissionId, versionPage - 1); });
+    $('#version-next').on('click', function () { loadVersions(selectedSubmissionId, versionPage + 1); });
+    if (isTeacher) {
+      loadSubmissions();
+      loadStats();
+      $('#refresh-submissions').on('click', function () { loadSubmissions(); loadStats(); });
+      $('#submission-prev').on('click', function () { loadSubmissions(submissionPage - 1); });
+      $('#submission-next').on('click', function () { loadSubmissions(submissionPage + 1); });
+      $('#submission-rows').on('click', '.view-versions', function () {
+        $('#versions-heading').text($(this).closest('tr').find('td').first().text() + '的作业历史版本');
+        loadVersions($(this).data('submission-id'));
+        document.getElementById('version-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      return;
+    }
+    loadMySubmission();
+
+    $('#upload-form').on('submit', function (event) {
+      event.preventDefault();
+      var input = document.getElementById('upload-file');
+      if (!input.files || !input.files.length) {
+        Api.showAlert('#page-alert', '请选择要上传的文件');
+        return;
+      }
+      var formData = new FormData();
+      formData.append('file', input.files[0]);
+      $('#btn-upload').prop('disabled', true).text('上传中…');
+      Api.post('/api/v1/assignments/' + assignmentId + '/submissions/', formData, { form: true })
+        .then(function (data) {
+          Api.showAlert('#page-alert', '上传成功，版本 v' + data.version_no, 'success');
+          $('#upload-form')[0].reset();
+          loadMySubmission();
+        })
+        .catch(function (err) { Api.showAlert('#page-alert', err.message); })
+        .always(function () { $('#btn-upload').prop('disabled', false).text('上传作业'); });
+    });
+  });
+})(window, jQuery);

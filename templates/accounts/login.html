@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}登录{% endblock %}
+{% block content %}
+<div class="login-intro"><span class="eyebrow">WELCOME TO LEARNING SPACE</span><h1>让学习，成为更好的日常。</h1><p>登录你的教学与学习空间</p></div><div class="row justify-content-center">
+  <div class="col-md-5">
+    <div class="card shadow-sm">
+      <div class="card-body">
+        <h4 class="card-title mb-2">欢迎回来</h4><p class="text-muted small mb-4">输入账号，继续你的学习旅程。</p>
+        <div id="login-error" class="alert alert-danger d-none"></div>
+        <form id="login-form" novalidate>
+          <div class="mb-3">
+            <label class="form-label" for="username">账号</label>
+            <input class="form-control" id="username" name="username" autocomplete="username" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="password">密码</label>
+            <input class="form-control" id="password" name="password" type="password" autocomplete="current-password" required>
+          </div>
+          <button class="btn btn-primary w-100" type="submit">登录</button>
+        </form>
+        {% if demo_accounts %}
+        <div class="border-top mt-4 pt-3">
+          <h6>演示账号（临时）</h6>
+          <p class="small text-muted mb-2">点击账号自动填写账号及密码，再点击“登录”。</p>
+          <div class="d-grid gap-2">
+            {% for account in demo_accounts %}
+            <button type="button" class="btn btn-outline-secondary text-start demo-account" data-index="{{ forloop.counter0 }}">
+              {{ account.label }} <span class="small">（{{ account.username }}）</span>
+            </button>
+            {% endfor %}
+          </div>
+          <div id="demo-account-status" class="small text-muted mt-2" role="status" aria-live="polite"></div>
+        </div>
+        {{ demo_accounts|json_script:"demo-accounts" }}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+$(function () {
+  var $form = $('#login-form');
+  var $error = $('#login-error');
+  var demoData = document.getElementById('demo-accounts');
+  if (demoData) {
+    var demoAccounts = JSON.parse(demoData.textContent);
+    $('.demo-account').on('click', function () {
+      var account = demoAccounts[Number($(this).attr('data-index'))];
+      $('#username').val(account.username).trigger('input');
+      $('#password').val(account.password).trigger('input');
+      $error.addClass('d-none').text('');
+      $('#demo-account-status').text('已填入 ' + account.label + '，请点击登录。');
+      $form.find('button[type="submit"]').trigger('focus');
+    });
+  }
+  $form.on('submit', function (event) {
+    event.preventDefault();
+    $error.addClass('d-none').text('');
+    Api.post('/api/v1/auth/login/', {
+      username: $('#username').val(),
+      password: $('#password').val()
+    }).then(function (data) {
+      window.location.href = data.redirect_url || '/courses/';
+    }).catch(function (err) {
+      $error.removeClass('d-none').text(err.message || '登录失败');
+    });
+  });
+});
+</script>
+{% endblock %}

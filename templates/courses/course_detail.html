@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ course.name }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">{{ course.name }}</h4>
+    <small class="text-muted">{{ course.code }} · {{ course.semester }}</small>
+  </div>
+  {% if is_teacher %}
+  <button class="btn btn-primary" id="btn-new-assignment">新建作业</button>
+  {% endif %}
+</div>
+
+<ul class="nav nav-tabs" id="course-tabs" role="tablist">
+  <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-assignments" type="button">作业</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-members" type="button">成员</button></li>
+</ul>
+
+<div class="tab-content pt-3">
+  <div class="tab-pane fade show active" id="tab-assignments">
+    <div id="assignment-alert" class="alert d-none"></div>
+    <table class="table table-sm align-middle">
+      <thead><tr><th>标题</th><th>截止时间</th><th>状态</th><th>迟交规则</th><th></th></tr></thead>
+      <tbody id="assignment-rows"><tr><td colspan="5" class="text-muted">加载中…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="tab-pane fade" id="tab-members">
+    <p class="text-muted small">“已加入”表示当前仍是本课程成员；“已移出”表示已退出本课程，与作业是否提交无关。</p>
+    <table class="table table-sm align-middle">
+      <thead><tr><th>账号</th><th>姓名</th><th>成员角色</th><th>课程成员状态</th><th></th></tr></thead>
+      <tbody id="member-rows"><tr><td colspan="5" class="text-muted">加载中…</td></tr></tbody>
+    </table>
+    {% if is_teacher %}
+    <form id="member-form" class="row g-2 align-items-end">
+      <div class="col-auto">
+        <label class="form-label" for="member-user-id">账号ID</label>
+        <input class="form-control" id="member-user-id" type="number" min="1" required>
+      </div>
+      <div class="col-auto">
+        <label class="form-label" for="member-role">成员角色</label>
+        <select class="form-select" id="member-role">
+          <option value="student">学生</option>
+          <option value="assistant">助教</option>
+        </select>
+      </div>
+      <div class="col-auto"><button class="btn btn-outline-primary" type="submit">添加成员</button></div>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if is_teacher %}
+<div class="modal fade" id="assignment-modal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">新建作业草稿</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div id="assignment-form-error" class="alert alert-danger d-none"></div>
+        <div class="mb-2"><label class="form-label" for="new-title">标题</label><input class="form-control" id="new-title" maxlength="200" required></div>
+        <div class="mb-2">
+          <label class="form-label" for="new-description">作业要求（文字）</label>
+          <textarea class="form-control" id="new-description" rows="3" aria-describedby="assignment-content-help" placeholder="输入题目、作业要求或完成说明"></textarea>
+          <div class="form-text" id="assignment-content-help">可填写文字要求、上传作业附件，或两者同时提供。</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="new-attachment">作业附件（选填）</label>
+          <input class="form-control" id="new-attachment" type="file" accept=".pdf,.doc,.docx,.txt,.md,.zip,.png,.jpg,.jpeg,.ppt,.pptx,.xls,.xlsx" aria-describedby="assignment-attachment-help">
+          <div class="form-text" id="assignment-attachment-help">可上传题目或说明文件，支持 PDF、Word、TXT、Markdown、ZIP、图片、PPT、Excel，最大 10MB。发布后学生可下载。</div>
+        </div>
+        <div class="mb-2"><label class="form-label" for="new-deadline">截止时间</label><input class="form-control" id="new-deadline" type="datetime-local" required></div>
+        <div class="mb-2"><label class="form-label" for="new-extensions">学生提交允许的扩展名（逗号分隔）</label><input class="form-control" id="new-extensions" value="pdf,docx,txt"></div>
+        <div class="row">
+          <div class="col mb-2"><label class="form-label" for="new-max-size">学生提交上限(MB)</label><input class="form-control" id="new-max-size" type="number" value="10" min="1" max="100"></div>
+          <div class="col mb-2"><label class="form-label">迟交规则</label>
+            <select class="form-select" id="new-late-policy">
+              <option value="mark_late">允许并标记迟交</option>
+              <option value="reject">截止后拒绝</option>
+              <option value="allow">允许</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="new-allow-resubmit" checked>
+          <label class="form-check-label" for="new-allow-resubmit">允许重交</label></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal" type="button">取消</button>
+        <button class="btn btn-primary" id="btn-save-assignment" type="button">保存草稿</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+window.COURSE_ID = {{ course.id }};
+window.IS_TEACHER = {{ is_teacher|yesno:"true,false" }};
+</script>
+<script src="{% static 'js/course_detail.js' %}?v=20261118-3"></script>
+{% endblock %}

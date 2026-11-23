@@ -1,0 +1,10 @@
+{
+  "database_url": "sqlite:///C:\\Users\\Lee Hui Yen\\Desktop\\week9_checkpoint3\\qa\\assignment_workflow\\browser.sqlite3",
+  "media_root": "C:\\Users\\Lee Hui Yen\\Desktop\\week9_checkpoint3\\qa\\assignment_workflow\\media",
+  "course_url": "http://127.0.0.1:8765/courses/1/",
+  "assignment_url": "http://127.0.0.1:8765/assignments/1/",
+  "teacher": "teacher01 / Teacher#2026",
+  "student": "student01 / Student#2026",
+  "attachment_sample": "C:\\Users\\Lee Hui Yen\\Desktop\\week9_checkpoint3\\qa\\assignment_workflow\\assignment_requirements.txt",
+  "submission_sample": "C:\\Users\\Lee Hui Yen\\Desktop\\week9_checkpoint3\\qa\\assignment_workflow\\student_answer.txt"
+}

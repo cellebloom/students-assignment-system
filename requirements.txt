@@ -1,0 +1,16 @@
+# Runtime dependency baseline retained from Week 8; audit before public deployment.
+# CP2 config baseline (06_配置基线说明 §2 / §7, AI-13).
+Django==4.2.16
+jieba==0.42.1
+scikit-learn==1.5.2
+numpy==1.26.4
+scipy==1.14.1
+pypdf==5.1.0
+python-docx==1.2.0
+coverage==7.6.7
+djangorestframework==3.14.0
+# Selected transitive dependencies (not a full lockfile).
+asgiref==3.8.1
+sqlparse==0.5.0
+pytz==2018.7
+tzdata==2022.7

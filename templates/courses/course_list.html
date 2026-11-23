@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}我的课程 · 作业管理系统{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><span class="eyebrow">MY COURSES</span><h1>我的课程</h1><p>在每一门课程里，探索新的可能。</p></div>
+  <div class="d-flex align-items-center gap-3">
+    <span class="course-count">共 {{ courses|length }} 门课程</span>
+    {% if can_create_course %}
+    <button class="btn btn-primary" id="btn-new-course" type="button">新建课程</button>
+    {% endif %}
+  </div>
+</div>
+<div class="course-grid">{% for course in courses %}<article class="panel course-tile"><a class="course-cover cover-{% cycle 'blue' 'teal' 'violet' %}" href="{% url 'course-detail' course.pk %}"><span>{{ course.code }}</span><b aria-hidden="true">{% cycle '⌘' '▥' '〈/〉' %}</b><small>EXPLORE · LEARN · GROW</small></a><div class="course-tile-body"><span class="status-pill green">{{ course.get_status_display }}</span><h2><a href="{% url 'course-detail' course.pk %}">{{ course.name }}</a></h2><p>{{ course.semester }}</p><div class="course-tile-footer"><span>教师 · {{ course.teacher_name }}</span><a href="{% url 'course-detail' course.pk %}">查看课程 ↗</a></div></div></article>{% empty %}<section class="panel empty-state">暂无课程<br><small>{% if can_create_course %}点击右上角“新建课程”，创建你的第一门课程。{% else %}学生加入课程后即可在这里查看。{% endif %}</small></section>{% endfor %}</div>
+
+{% if can_create_course %}
+<div class="modal fade" id="course-modal" tabindex="-1" aria-labelledby="course-modal-title">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="course-modal-title">新建课程</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <div id="course-form-error" class="alert alert-danger d-none"></div>
+        <div class="mb-2">
+          <label class="form-label" for="new-course-code">课程代码</label>
+          <input class="form-control" id="new-course-code" maxlength="30" required
+                 pattern="[A-Za-z0-9_-]{2,30}" placeholder="例如 CS-2026-02" aria-describedby="new-course-code-help">
+          <div class="form-text" id="new-course-code-help">2—30 位，只能包含字母、数字、下划线和短横线；全校唯一，创建后不可重复。</div>
+        </div>
+        <div class="mb-2">
+          <label class="form-label" for="new-course-name">课程名称</label>
+          <input class="form-control" id="new-course-name" maxlength="120" required placeholder="例如 数据库原理">
+        </div>
+        <div class="mb-2">
+          <label class="form-label" for="new-course-semester">学期</label>
+          <select class="form-select" id="new-course-semester" required>
+            {% for semester in semester_options %}
+            <option value="{{ semester }}"{% if semester == default_semester %} selected{% endif %}>{{ semester }}</option>
+            {% endfor %}
+          </select>
+          <div class="form-text">学期按「年份 + 春/秋」统一命名，创建后不再改动。</div>
+        </div>
+        <p class="form-text mb-0">创建后你将成为该课程的负责教师，可继续添加学生与助教。</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal" type="button">取消</button>
+        <button class="btn btn-primary" id="btn-save-course" type="button">创建课程</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if can_create_course %}<script src="{% static 'js/course_list.js' %}?v=20261118-1"></script>{% endif %}
+{% endblock %}

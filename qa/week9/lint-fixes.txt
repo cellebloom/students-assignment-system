@@ -1,0 +1,52 @@
+E701 Multiple statements on one line (colon)
+  --> apps/plagiarism/tests.py:35:47
+   |
+33 |             self.assertEqual(extract_text(p), '测试文本')
+34 |             p.write_text('', encoding='utf-8')
+35 |             with self.assertRaises(ValueError): extract_text(p)
+   |                                               ^
+36 |
+37 |     def test_unsupported(self):
+   |
+
+E701 Multiple statements on one line (colon)
+  --> apps/plagiarism/tests.py:41:47
+   |
+39 |             p = Path(d) / 'a.zip'
+40 |             p.touch()
+41 |             with self.assertRaises(ValueError): extract_text(p)
+   |                                               ^
+
+E701 Multiple statements on one line (colon)
+  --> apps/plagiarism/tests.py:57:48
+   |
+56 |     def test_permission(self):
+57 |         with self.assertRaises(PermissionError): create_task(self.student, self.assignment, .8)
+   |                                                ^
+58 |
+59 |     def test_snapshot(self):
+   |
+
+E701 Multiple statements on one line (colon)
+  --> apps/plagiarism/tests.py:69:46
+   |
+67 |         self.assertEqual(task.status, 'completed')
+68 |         self.assertAlmostEqual(task.results.get().score, 1)
+69 |         with self.assertRaises(ConflictError): run_task(self.teacher, task)
+   |                                              ^
+70 |
+71 |     def test_missing_file_fails(self):
+   |
+
+E701 Multiple statements on one line (colon)
+  --> apps/plagiarism/tests.py:78:46
+   |
+76 |     def test_too_few(self):
+77 |         SubmissionVersion.objects.all().delete()
+78 |         with self.assertRaises(BusinessError): create_task(self.teacher, self.assignment, .8)
+   |                                              ^
+79 |
+80 |     def test_api_threshold(self):
+   |
+
+Found 9 errors (4 fixed, 5 remaining).
