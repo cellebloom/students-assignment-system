@@ -56,11 +56,11 @@
 </div>
 <div class="card mb-3"><div class="card-body">
   <h5>学生作业查重</h5>
-  <p>比较每名学生最新有效版本；相似度仅供教师复核，不等于抄袭判定。</p>
+  <p>比较每名学生最新有效版本，只列出达到提醒阈值的高相似配对；相似度仅供教师复核，不等于抄袭判定。</p>
   <label>提醒阈值（0—1） <input id="threshold" type="number" value="0.8" min="0" max="1" step="0.05"></label>
   <button id="run-check" class="btn btn-primary">新建并执行查重</button>
   <button id="load-check" class="btn btn-outline-secondary">查看最近结果</button>
-  <pre id="check-result" class="mt-3" style="white-space:pre-wrap"></pre>
+  <div id="check-result" class="mt-3" aria-live="polite"></div>
 </div></div>
 <div class="card mb-3">
   <div class="card-header">提交统计</div>
@@ -107,5 +107,5 @@ window.IS_TEACHER = {{ is_teacher|yesno:"true,false" }};
 window.MY_SUBMISSION_ID = {{ my_submission.id|default:"null" }};
 </script>
 <script src="{% static 'js/assignment_detail.js' %}?v=20261118-3"></script>
-<script src="{% static 'js/plagiarism.js' %}"></script>
+<script src="{% static 'js/plagiarism.js' %}?v=20261126-2"></script>
 {% endblock %}

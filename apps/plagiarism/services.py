@@ -3,13 +3,14 @@ import math
 
 from django.db import transaction
 from django.db.models import F
+from django.shortcuts import get_object_or_404
 
 from apps.courses.services import ensure_course_teacher
 from apps.submissions.models import SubmissionVersion
 from apps.submissions.services import absolute_file_path
 from config.api import BusinessError, ConflictError
 
-from .engine import extract_text, similarities, tokenize
+from .engine import extract_text, fragment_excerpt, matching_fragments, similarities, tokenize
 from .models import PlagiarismTask, SimilarityResult, TaskItem
 
 logger = logging.getLogger(__name__)
@@ -76,3 +77,39 @@ def run_task(actor, task):
         task.error = "成功解析的学生提交不足2份" if len(valid) < 2 else "计算失败，请检查服务日志后新建任务重试"
         task.save(update_fields=["status", "error"])
     return task
+
+
+def get_similarity_result(result_id):
+    return get_object_or_404(
+        SimilarityResult.objects.select_related(
+            "task__assignment__course",
+            "left__version__submission__student__profile",
+            "right__version__submission__student__profile",
+        ),
+        pk=result_id,
+    )
+
+
+def comparison_texts(actor, result):
+    ensure_course_teacher(actor, result.task.assignment.course)
+    if result.score < result.task.threshold:
+        raise BusinessError("该配对未达到提醒阈值")
+
+    left_text = result.left.version.extracted_text or ""
+    right_text = result.right.version.extracted_text or ""
+    if not left_text or not right_text:
+        raise BusinessError("查重文本不存在，请重新执行查重")
+
+    return left_text, right_text
+
+
+def result_fragments(actor, result):
+    """Return only meaningful matched excerpts for a flagged result pair."""
+    left_text, right_text = comparison_texts(actor, result)
+    return [
+        {
+            "left": fragment_excerpt(left_text, item["left_start"], item["left_end"]),
+            "right": fragment_excerpt(right_text, item["right_start"], item["right_end"]),
+        }
+        for item in matching_fragments(left_text, right_text)
+    ]

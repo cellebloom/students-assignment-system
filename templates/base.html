@@ -6,7 +6,7 @@
   <meta name="csrf-token" content="{{ csrf_token }}">
   <title>{% block title %}作业提交与查重系统{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=20261118-ui1">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=20261126-compare">
 </head>
 <body class="{% if not user.is_authenticated %}login-page{% endif %}">
 <header class="site-header">
@@ -22,7 +22,7 @@
     {% else %}<span class="nav-tagline">让每一次学习，都有清晰回应</span>{% endif %}
   </nav>
 </header>
-<main class="shell app-main">
+<main class="shell app-main{% block main_class %}{% endblock %}">
   <div id="global-alert" class="alert d-none" role="alert"></div>
   {% block content %}{% endblock %}
 </main>

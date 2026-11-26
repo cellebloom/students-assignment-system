@@ -2,6 +2,7 @@
 
 import re
 import zipfile
+from difflib import SequenceMatcher
 from pathlib import Path
 
 
@@ -46,6 +47,69 @@ def tokenize(text):
         for s in jieba.lcut(text)
         if re.search(r"[\w\u4e00-\u9fff]", s) and s not in {"的", "了", "和", "是", "在", "与", "及", "或"}
     ]
+
+
+def _token_spans(text):
+    """Return normalized comparison tokens together with their source offsets."""
+    import jieba
+
+    stopwords = {"的", "了", "和", "是", "在", "与", "及", "或"}
+    spans = []
+    for word, start, end in jieba.tokenize(text):
+        normalized = word.lower().strip()
+        if normalized and normalized not in stopwords and re.search(r"[\w\u4e00-\u9fff]", normalized):
+            spans.append((normalized, start, end))
+    return spans
+
+
+def matching_fragments(left_text, right_text, min_tokens=3, max_fragments=8):
+    """Locate substantial shared token sequences and preserve character offsets."""
+    left = _token_spans(left_text)
+    right = _token_spans(right_text)
+    if not left or not right:
+        return []
+
+    matcher = SequenceMatcher(
+        None,
+        [item[0] for item in left],
+        [item[0] for item in right],
+        autojunk=False,
+    )
+    fragments = []
+    for block in matcher.get_matching_blocks():
+        if block.size < min_tokens:
+            continue
+        left_start, left_end = left[block.a][1], left[block.a + block.size - 1][2]
+        right_start, right_end = right[block.b][1], right[block.b + block.size - 1][2]
+        # Ignore very short common phrases even when jieba splits them into several tokens.
+        if min(left_end - left_start, right_end - right_start) < 8:
+            continue
+        fragments.append({
+            "left_start": left_start,
+            "left_end": left_end,
+            "right_start": right_start,
+            "right_end": right_end,
+        })
+
+    fragments.sort(
+        key=lambda item: min(
+            item["left_end"] - item["left_start"],
+            item["right_end"] - item["right_start"],
+        ),
+        reverse=True,
+    )
+    return fragments[:max_fragments]
+
+
+def fragment_excerpt(text, start, end, context=70):
+    """Create a compact, highlight-ready excerpt around a matched range."""
+    excerpt_start = max(0, start - context)
+    excerpt_end = min(len(text), end + context)
+    return {
+        "before": ("…" if excerpt_start else "") + text[excerpt_start:start],
+        "match": text[start:end],
+        "after": text[end:excerpt_end] + ("…" if excerpt_end < len(text) else ""),
+    }
 
 
 def similarities(texts):

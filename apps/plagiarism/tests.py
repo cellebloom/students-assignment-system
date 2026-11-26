@@ -12,8 +12,10 @@ from apps.courses.models import Course
 from apps.submissions.models import Submission, SubmissionVersion
 from config.api import BusinessError, ConflictError, PermissionError
 
-from .engine import extract_text, similarities, tokenize
+from .engine import extract_text, fragment_excerpt, matching_fragments, similarities, tokenize
+from .models import SimilarityResult
 from .services import create_task, run_task
+from .urls import report
 
 
 class EngineTests(SimpleTestCase):
@@ -25,6 +27,20 @@ class EngineTests(SimpleTestCase):
 
     def test_stopwords(self):
         self.assertEqual(tokenize("的 和 是"), [])
+
+    def test_matching_fragments_preserve_highlight_text(self):
+        left = "开头说明。数据库事务能够保证数据一致性和可靠性。结尾。"
+        right = "另一份答案认为：数据库事务能够保证数据一致性和可靠性。补充内容。"
+        fragments = matching_fragments(left, right)
+        self.assertTrue(fragments)
+        first = fragments[0]
+        left_excerpt = fragment_excerpt(left, first["left_start"], first["left_end"])
+        right_excerpt = fragment_excerpt(right, first["right_start"], first["right_end"])
+        self.assertIn("数据库事务", left_excerpt["match"])
+        self.assertEqual(left_excerpt["match"], right_excerpt["match"])
+
+    def test_different_text_has_no_matching_fragments(self):
+        self.assertEqual(matching_fragments("苹果香蕉水果分析", "数据库事务编程实现"), [])
 
     def test_txt(self):
         with tempfile.TemporaryDirectory() as d:
@@ -102,3 +118,47 @@ class WorkflowTests(TestCase):
     def test_api_unauthorized(self):
         response = self.client.get(f"/api/v1/assignments/{self.assignment.pk}/plagiarism-tasks/")
         self.assertEqual(response.status_code, 401)
+
+    def test_report_only_returns_pairs_above_threshold(self):
+        task = create_task(self.teacher, self.assignment, 0.8)
+        left, right = list(task.items.order_by("id"))
+        SimilarityResult.objects.create(task=task, left=left, right=right, score=0.79)
+        data = report(task)
+        self.assertEqual(data["checked_pairs"], 1)
+        self.assertEqual(data["suspicious_count"], 0)
+        self.assertEqual(data["results"], [])
+
+    def test_teacher_can_view_highlight_ready_fragments(self):
+        task = create_task(self.teacher, self.assignment, 0.8)
+        left, right = list(task.items.select_related("version").order_by("id"))
+        shared = "数据库事务能够保证数据一致性和可靠性"
+        left.version.extracted_text = "甲同学开头。" + shared + "。甲同学结尾。"
+        left.version.save(update_fields=["extracted_text"])
+        right.version.extracted_text = "乙同学开头。" + shared + "。乙同学结尾。"
+        right.version.save(update_fields=["extracted_text"])
+        result = SimilarityResult.objects.create(task=task, left=left, right=right, score=0.95)
+
+        self.client.force_login(self.teacher)
+        response = self.client.get(f"/api/v1/plagiarism-results/{result.pk}/fragments/")
+        self.assertEqual(response.status_code, 200, response.content)
+        data = response.json()["data"]
+        self.assertEqual(data["id"], result.pk)
+        self.assertTrue(data["fragments"])
+        self.assertIn("数据库事务", data["fragments"][0]["left"]["match"])
+
+        compare_url = f"/plagiarism-results/{result.pk}/compare/"
+        page = self.client.get(compare_url)
+        for side in ("left", "right"):
+            match = data["fragments"][0][side]["match"]
+            self.assertContains(page, f'<mark class="similarity-mark">{match}</mark>')
+        self.assertEqual(
+            ["".join(text for text, _ in doc["segments"]) for doc in page.context["documents"]],
+            [left.version.extracted_text, right.version.extracted_text],
+        )
+
+        self.client.force_login(self.student)
+        self.assertEqual(self.client.get(compare_url).status_code, 403)
+        self.assertEqual(
+            self.client.get(f"/api/v1/plagiarism-results/{result.pk}/fragments/").status_code,
+            403,
+        )

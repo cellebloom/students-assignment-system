@@ -1,7 +1,7 @@
 import math
 
 from django.shortcuts import get_object_or_404
-from django.urls import path
+from django.urls import path, reverse
 from rest_framework import serializers
 from rest_framework.views import APIView
 
@@ -10,7 +10,7 @@ from apps.courses.services import ensure_course_teacher
 from config.api import success_response
 
 from .models import PlagiarismTask
-from .services import create_task, run_task
+from .services import create_task, get_similarity_result, result_fragments, run_task
 
 
 class Options(serializers.Serializer):
@@ -38,22 +38,27 @@ def report(task):
 
     items = list(task.items.select_related("version__submission__student__profile"))
     lookup = {i.pk: describe(i) for i in items}
+    suspicious_results = task.results.filter(score__gte=task.threshold).select_related("left", "right").order_by("-score")
     return dict(
         id=task.pk,
         status=task.status,
         threshold=task.threshold,
         error=task.error,
         items=list(lookup.values()),
+        checked_pairs=task.results.count(),
+        suspicious_count=suspicious_results.count(),
         results=[
             dict(
+                id=r.pk,
+                comparison_url=reverse("plagiarism-comparison", args=[r.pk]),
                 left_version_id=r.left.version_id,
                 right_version_id=r.right.version_id,
                 left=lookup[r.left_id],
                 right=lookup[r.right_id],
                 score=r.score,
-                flagged=r.score >= task.threshold,
+                flagged=True,
             )
-            for r in task.results.select_related("left", "right").order_by("-score")
+            for r in suspicious_results
         ],
     )
 
@@ -90,9 +95,33 @@ class Run(APIView):
         return success_response(report(run_task(request.user, task)), request=request)
 
 
+class ResultFragments(APIView):
+    def get(self, request, result_id):
+        result = get_similarity_result(result_id)
+        left_user = result.left.version.submission.student
+        right_user = result.right.version.submission.student
+        return success_response(
+            {
+                "id": result.pk,
+                "score": result.score,
+                "left": {
+                    "name": getattr(getattr(left_user, "profile", None), "display_name", "") or left_user.username,
+                    "filename": result.left.version.original_name,
+                },
+                "right": {
+                    "name": getattr(getattr(right_user, "profile", None), "display_name", "") or right_user.username,
+                    "filename": result.right.version.original_name,
+                },
+                "fragments": result_fragments(request.user, result),
+            },
+            request=request,
+        )
+
+
 urlpatterns = [
     path("assignments/<int:assignment_id>/plagiarism-tasks/", Collection.as_view()),
     path("plagiarism-tasks/<int:task_id>/", Detail.as_view()),
     path("plagiarism-tasks/<int:task_id>/run/", Run.as_view()),
     path("plagiarism-tasks/<int:task_id>/results/", Detail.as_view()),
+    path("plagiarism-results/<int:result_id>/fragments/", ResultFragments.as_view()),
 ]

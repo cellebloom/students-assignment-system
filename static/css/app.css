@@ -150,7 +150,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #aab9ff;outline-offset:3p
 .submission-progress{height:6px;border-radius:6px;background:#edf2f3;overflow:hidden;margin:13px 0}
 .submission-progress span{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#69a99e,#648fc2)}
 .course-summary-meta{display:flex;justify-content:space-between;gap:8px;color:#9aa3b1;font-size:9px}
-.teacher-work-grid,.student-work-grid,.student-lower-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-bottom:24px}
+.student-work-grid,.student-lower-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-bottom:24px}
 .work-list{padding:0 24px 14px}
 .work-item{display:flex;align-items:center;gap:12px;min-height:65px;padding:12px 0;border-bottom:1px solid #f1f3f7;color:var(--ink)}
 .work-item:last-child{border-bottom:0}
@@ -170,6 +170,30 @@ a:focus-visible,button:focus-visible{outline:3px solid #aab9ff;outline-offset:3p
 .compact-course h3{font-size:12px;margin:0 0 3px;font-weight:600}
 .compact-course p{font-size:10px;color:#9aa3b2;margin:0}
 .span-all{grid-column:1/-1}
+.check-summary{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:16px 18px;background:#f7f9fd;border:1px solid #e9edf5;border-radius:9px}
+.check-summary strong{font-size:14px}
+.check-summary p{font-size:10px;color:#8f99aa;margin:4px 0 0}
+.parse-warning{margin-top:12px;padding:10px 13px;border-radius:7px;background:#fff7e8;color:#a47b32;font-size:11px}
+.suspicious-list{display:grid;gap:14px;margin-top:14px}
+.suspicious-pair{border:1px solid #ecd9b0;border-radius:10px;background:#fffdf8;overflow:hidden}
+.suspicious-pair-top{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding:17px 18px 13px}
+.risk-label{display:inline-block;padding:2px 7px;border-radius:4px;background:#fff0c9;color:#9a6c13;font-size:9px;font-weight:650}
+.suspicious-pair h6{font-size:13px;margin:7px 0 3px}
+.suspicious-pair p{font-size:10px;color:#929aa9;margin:0}
+.similarity-score{font-size:24px;line-height:1;color:#b57a18}
+.suspicious-actions{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 18px;border-top:1px solid #f2e7cf;background:#fff}
+.suspicious-actions>span{font-size:9px;color:#9ba2ae}
+.similarity-empty{text-align:center;padding:28px 18px;color:#939dad;background:#fafbfe;border:1px dashed #e2e7f0;border-radius:8px;font-size:11px}
+.comparison-main{max-width:1720px}
+.comparison-note{color:#586278;margin-bottom:16px}
+.comparison-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.comparison-document{min-width:0}
+.comparison-document header{padding:16px 20px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.comparison-document h2{font-size:16px;margin:0 0 4px}
+.comparison-document header p{color:#586278;margin:0}
+.comparison-text{height:clamp(360px,67vh,860px);overflow:auto;padding:20px;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;font:14px/1.75 ui-monospace,Consolas,'Microsoft YaHei',monospace;color:var(--ink)}
+.comparison-text:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.similarity-mark{background:#ffe66d;color:#352f18;padding:1px 2px;border-radius:2px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .app-footer{padding:28px 0 24px;display:flex;justify-content:space-between;font-size:10px;color:#aab0bf}
 .footer-dot{margin:0 10px}
 .page-heading{display:flex;justify-content:space-between;align-items:center;margin:8px 0 28px;gap:20px}
@@ -256,7 +280,7 @@ h5{font-size:16px}
 .overview-grid,.lower-grid{grid-template-columns:1fr}
 .course-grid{grid-template-columns:repeat(2,1fr)}
 .flow-grid{grid-template-columns:repeat(2,1fr)}
-.teacher-work-grid,.student-work-grid,.student-lower-grid{grid-template-columns:1fr}
+.student-work-grid,.student-lower-grid{grid-template-columns:1fr}
 .welcome-line>span:last-child{display:none}
 .nav-tagline{font-size:10px}
 .overview-grid{gap:18px;margin-bottom:18px}
@@ -301,6 +325,10 @@ h5{font-size:16px}
 .assignment-submit-row{grid-template-columns:1fr;gap:8px}
 .assignment-submit-count{text-align:left;border-left:0;padding-left:0;display:flex;align-items:baseline;gap:5px}
 .assignment-submit-count small{margin-left:auto}
+.comparison-grid{grid-template-columns:1fr}
+.comparison-text{height:55vh;padding:14px}
+.comparison-heading{flex-wrap:wrap}
+.suspicious-actions{align-items:flex-start;flex-direction:column}
 .study-tip{padding:18px}
 .activity-list,.recent-course-list{padding-left:18px;padding-right:18px}
 .flow-grid{padding:0 18px 18px;gap:10px}

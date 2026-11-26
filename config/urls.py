@@ -2,8 +2,11 @@
 from django.contrib import admin
 from django.urls import include, path
 
+from apps.plagiarism.views import comparison_page
+
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("plagiarism-results/<int:result_id>/compare/", comparison_page, name="plagiarism-comparison"),
     path("api/v1/", include("config.api_urls")),
     path("", include("apps.accounts.urls")),
     path("", include("apps.courses.urls")),

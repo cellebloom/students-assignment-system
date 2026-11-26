@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}相似片段对比 · {{ assignment.title }}{% endblock %}
+{% block main_class %} comparison-main{% endblock %}
+{% block content %}
+<div class="page-heading comparison-heading">
+  <div>
+    <h1>相似片段对比</h1>
+    <p>{{ assignment.course.name }} · {{ assignment.title }}{% if documents %} · 相似度 {{ score_percent|floatformat:2 }}%{% endif %}</p>
+  </div>
+  <a class="btn btn-outline-primary" href="{% url 'assignment-detail' assignment.pk %}#check-result">返回作业查重</a>
+</div>
+{% if message %}
+<p class="alert alert-warning" role="status">{{ message }}</p>
+{% else %}
+<p class="comparison-note">{% if has_matches %}<mark class="similarity-mark">黄色</mark> 标出检测到的相似片段，供教师复核。{% else %}未找到足够长的连续相似片段，可对照下方全文复核。{% endif %}</p>
+<div class="comparison-grid">
+  {% for document in documents %}
+  <section class="panel comparison-document" aria-labelledby="comparison-student-{{ forloop.counter }}">
+    <header>
+      <h2 id="comparison-student-{{ forloop.counter }}">{{ document.name }}</h2>
+      <p>{{ document.filename }} · 版本 {{ document.version }}</p>
+    </header>
+    <div class="comparison-text" tabindex="0" role="region" aria-labelledby="comparison-student-{{ forloop.counter }}">{% for text, highlighted in document.segments %}{% if highlighted %}<mark class="similarity-mark">{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}</div>
+  </section>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

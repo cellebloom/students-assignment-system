@@ -14,6 +14,13 @@
   </section>
 
   {% if is_teacher %}
+  <section class="panel mb-4">
+    <div class="panel-heading"><h2>教学工具</h2><span class="section-kicker">教师工作区</span></div>
+    <div class="entry-grid teacher-entry-grid">
+      <a href="{% url 'course-list' %}" class="entry-card"><span class="entry-icon">▤</span><h3>课程管理</h3><p>查看课程与学生成员</p><span class="entry-arrow">↗</span></a>
+      <a href="{% url 'assignment-list' %}" class="entry-card"><span class="entry-icon violet">▧</span><h3>作业管理</h3><p>发布作业、查看提交与查重</p><span class="entry-arrow">↗</span></a>
+    </div>
+  </section>
   <section class="panel course-submission-panel">
     <div class="panel-heading">
       <div><h2>各课程作业提交概览</h2><p class="heading-note">先区分课程，再逐份查看每个作业的提交人数</p></div>
@@ -42,14 +49,7 @@
       {% empty %}<div class="empty-state span-all">还没有课程<br><small>创建课程后，可在这里分别查看提交进度</small></div>{% endfor %}
     </div>
   </section>
-  <div class="teacher-work-grid">
-    <section class="panel">
-      <div class="panel-heading"><h2>教学工具</h2><span class="section-kicker">教师工作区</span></div>
-      <div class="entry-grid teacher-entry-grid">
-        <a href="{% url 'course-list' %}" class="entry-card"><span class="entry-icon">▤</span><h3>课程管理</h3><p>查看课程与学生成员</p><span class="entry-arrow">↗</span></a>
-        <a href="{% url 'assignment-list' %}" class="entry-card"><span class="entry-icon violet">▧</span><h3>作业管理</h3><p>发布作业、查看提交与查重</p><span class="entry-arrow">↗</span></a>
-      </div>
-    </section>
+  <div class="teacher-recent-work">
     <section class="panel">
       <div class="panel-heading"><h2>最近收到的作业</h2><a href="{% url 'assignment-list' %}">查看全部作业 ↗</a></div>
       <div class="work-list">
