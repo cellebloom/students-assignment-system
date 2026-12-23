@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}作业查重 · {{ assignment.title }}{% endblock %}
+{% block main_class %} comparison-main{% endblock %}
+{% block content %}
+<div class="page-heading comparison-heading">
+  <div>
+    <h1>作业查重</h1>
+    <p>{{ assignment.course.name }} · {{ assignment.title }}</p>
+  </div>
+  <a class="btn btn-outline-primary" href="{% url 'assignment-detail' assignment.pk %}">返回作业详情</a>
+</div>
+<section class="card mb-3">
+  <div class="card-body">
+    <h5>执行查重</h5>
+    <p class="text-muted">当前有 {{ submitted_count }} 名学生的有效提交。选择阈值后，系统比较每人最新有效版本。</p>
+    <div class="d-flex flex-wrap align-items-end gap-3">
+      <div>
+        <label for="threshold" class="form-label">相似度提醒阈值（%）</label>
+        <input id="threshold" class="form-control" type="number" value="80" min="0" max="100" step="1" required>
+      </div>
+      <button id="run-check" type="button" class="btn btn-primary" {% if assignment.status == 'draft' %}disabled{% endif %}>新建并执行查重</button>
+    </div>
+    {% if assignment.status == 'draft' %}<p class="text-muted mt-2 mb-0">发布作业后可执行查重。</p>{% endif %}
+  </div>
+</section>
+<section class="card mb-3"><div class="card-body">
+  <h5>历史查重记录</h5>
+  <form method="get" class="row g-2 align-items-center">
+    <div class="col-md-7">
+      <label class="visually-hidden" for="check-history">选择查重记录</label>
+      <select class="form-select" id="check-history" name="task" {% if not history %}disabled{% endif %}>
+        {% for task in history %}
+        <option value="{{ task.id }}" {% if task == selected %}selected{% endif %}>#{{ task.id }} · {{ task.created_at|date:"Y-m-d H:i" }} · 阈值 {{ task.threshold }} · {% if task.status == 'completed' %}已完成{% elif task.status == 'failed' %}失败{% elif task.status == 'running' %}执行中{% else %}待执行{% endif %}</option>
+        {% empty %}<option>尚无查重任务</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-auto"><button class="btn btn-outline-secondary" {% if not history %}disabled{% endif %}>查看记录</button></div>
+  </form>
+  <p class="small text-muted mt-2 mb-0">显示最近20条任务，时间为北京时间。</p>
+</div></section>
+<div id="check-result" aria-live="polite"> {% if selected %}正在加载查重结果…{% else %}暂无查重结果，请执行查重。{% endif %}</div>
+{% endblock %}
+{% block scripts %}
+<script>
+window.ASSIGNMENT_ID = {{ assignment.id }};
+window.PLAGIARISM_TASK_ID = {{ selected.pk|default:"null" }};
+</script>
+<script src="{% static 'js/plagiarism.js' %}?v=groups-1"></script>
+{% endblock %}

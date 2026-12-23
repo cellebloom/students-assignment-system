@@ -162,3 +162,56 @@ class WorkflowTests(TestCase):
             self.client.get(f"/api/v1/plagiarism-results/{result.pk}/fragments/").status_code,
             403,
         )
+
+
+    def test_groups_keep_indirect_low_scores_and_disjoint_pairs(self):
+        for index in range(3, 7):
+            user = User.objects.create_user(f"student{index}")
+            submission = Submission.objects.create(
+                assignment=self.assignment, student=user, latest_version_no=1,
+            )
+            SubmissionVersion.objects.create(
+                submission=submission, version_no=1, original_name="a.txt",
+                file_path="a.txt", file_size=10, sha256="a" * 64, submitted_at=timezone.now(),
+            )
+        task = create_task(self.teacher, self.assignment, 0.8)
+        items = list(task.items.order_by("id"))
+        scores = {(0, 1): 0.95, (1, 2): 0.92, (0, 2): 0.3, (3, 4): 1.0}
+        for left in range(len(items)):
+            for right in range(left + 1, len(items)):
+                SimilarityResult.objects.create(
+                    task=task, left=items[left], right=items[right], score=scores.get((left, right), 0.1),
+                )
+        data = report(task)
+        self.assertEqual(data["checked_pairs"], 15)
+        self.assertEqual(data["suspicious_count"], 3)
+        first, second = data["groups"]
+        self.assertEqual(len(first["members"]), 3)
+        self.assertFalse(first["all_pairs_flagged"])
+        self.assertEqual(first["flagged_count"], 2)
+        self.assertEqual(first["matrix"][0][2]["score"], 0.3)
+        self.assertIsNone(first["matrix"][0][2]["comparison_url"])
+        self.assertEqual(first["matrix"][0][1]["score"], 0.95)
+        self.assertTrue(first["matrix"][0][1]["comparison_url"])
+        self.assertEqual(len(second["members"]), 2)
+        self.assertTrue(second["all_pairs_flagged"])
+
+    def test_independent_page_history_and_assignment_boundary(self):
+        old = create_task(self.teacher, self.assignment, 0.8)
+        latest = create_task(self.teacher, self.assignment, 0.9)
+        path = f"/assignments/{self.assignment.pk}/plagiarism/"
+        self.client.force_login(self.teacher)
+        page = self.client.get(path)
+        self.assertContains(page, "历史查重记录")
+        self.assertEqual(page.context["selected"], latest)
+        self.assertEqual(self.client.get(path, {"task": old.pk}).context["selected"], old)
+        self.assertContains(self.client.get(f"/assignments/{self.assignment.pk}/"), "进入查重")
+        self.assertNotContains(self.client.get(f"/assignments/{self.assignment.pk}/"), 'id="run-check"')
+        other = Assignment.objects.create(
+            course=self.course, created_by=self.teacher, title="另一份作业",
+            deadline=timezone.now() + timedelta(days=1), status="published",
+        )
+        self.assertEqual(self.client.get(f"/assignments/{other.pk}/plagiarism/", {"task": old.pk}).status_code, 404)
+        self.client.force_login(self.student)
+        self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertEqual(self.client.get(f"/api/v1/plagiarism-tasks/{old.pk}/").status_code, 403)

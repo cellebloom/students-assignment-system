@@ -38,6 +38,7 @@
             '<td>' + Api.escape(Api.formatDateTime(item.latest_submitted_at)) + '</td>' +
             '<td class="text-nowrap">' + (latest ? '<a class="btn btn-sm btn-outline-primary me-1" href="' +
               download + '">下载作业</a>' : '') +
+            (latest ? '<a class="btn btn-sm btn-primary me-1" href="/versions/' + latest.version_id + '/grade/">批改</a>' : '') +
             '<button type="button" class="btn btn-sm btn-outline-secondary view-versions" data-submission-id="' +
               item.submission_id + '">历史版本</button></td></tr>';
         }).join('') : '<tr><td colspan="6" class="text-muted p-3">暂无学生提交作业</td></tr>');
@@ -103,7 +104,8 @@
             '<td>' + Api.formatBytes(item.file_size) + '</td>' +
             '<td>' + (item.is_late ? '是' : '否') + '</td>' +
             '<td>' + Api.escape(Api.formatDateTime(item.submitted_at)) + '</td>' +
-            '<td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="/api/v1/versions/' + item.version_id + '/download/">下载</a></td>' +
+            '<td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="/api/v1/versions/' + item.version_id + '/download/">下载</a>' +
+            (isTeacher && item.is_valid ? ' <a class="btn btn-sm btn-primary" href="/versions/' + item.version_id + '/grade/">批改</a>' : '') + '</td>' +
             '</tr>';
         }).join('');
         $('#version-rows').html(html);

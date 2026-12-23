@@ -9,6 +9,7 @@ from apps.assignments.services import get_assignment_or_404
 from apps.courses.services import ensure_course_teacher
 from config.api import success_response
 
+from .grouping import similarity_groups
 from .models import PlagiarismTask
 from .services import create_task, get_similarity_result, result_fragments, run_task
 
@@ -38,15 +39,17 @@ def report(task):
 
     items = list(task.items.select_related("version__submission__student__profile"))
     lookup = {i.pk: describe(i) for i in items}
-    suspicious_results = task.results.filter(score__gte=task.threshold).select_related("left", "right").order_by("-score")
+    all_results = list(task.results.select_related("left", "right").order_by("-score", "id"))
+    suspicious_results = [result for result in all_results if result.score >= task.threshold]
     return dict(
         id=task.pk,
         status=task.status,
         threshold=task.threshold,
         error=task.error,
         items=list(lookup.values()),
-        checked_pairs=task.results.count(),
-        suspicious_count=suspicious_results.count(),
+        checked_pairs=len(all_results),
+        suspicious_count=len(suspicious_results),
+        groups=similarity_groups(all_results, lookup, task.threshold),
         results=[
             dict(
                 id=r.pk,

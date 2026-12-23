@@ -1,0 +1,113 @@
+from django.db import transaction
+from django.utils import timezone
+
+from apps.accounts.models import UserRole
+from apps.accounts.services import get_role
+from apps.assignments.services import ensure_assignment_access
+from apps.audit.services import log_operation
+from apps.submissions.services import get_version_or_404
+from config.api import BusinessError, ConflictError, NotFoundError, PermissionError
+
+from .models import Appeal, Grade
+
+
+def teacher_version(actor, version_id):
+    version = get_version_or_404(version_id)
+    if get_role(actor) != UserRole.TEACHER or version.submission.assignment.course.teacher_id != actor.pk:
+        raise PermissionError("仅本课程教师可以批改")
+    if not version.is_valid:
+        raise BusinessError("无效的提交版本不能评分")
+    return version
+
+
+def own_grades(actor, assignment):
+    ensure_assignment_access(actor, assignment)
+    if get_role(actor) != UserRole.STUDENT:
+        raise PermissionError("仅学生可以查询本人成绩")
+    return Grade.objects.filter(
+        version__submission__assignment=assignment,
+        version__submission__student=actor,
+        status=Grade.Status.PUBLISHED,
+    ).select_related("version").prefetch_related("appeals").order_by("-version__version_no")
+
+
+def get_grade(grade_id):
+    try:
+        return Grade.objects.select_related("version__submission__assignment__course").get(pk=grade_id)
+    except Grade.DoesNotExist as exc:
+        raise NotFoundError("成绩不存在") from exc
+
+
+@transaction.atomic
+def save_grade(actor, version_id, score, comment, request=None):
+    version = teacher_version(actor, version_id)
+    version = type(version).objects.select_for_update().get(pk=version.pk)
+    if not version.is_valid:
+        raise BusinessError("无效的提交版本不能评分")
+    grade = Grade.objects.filter(version=version).first()
+    if grade and grade.status == Grade.Status.PUBLISHED:
+        raise ConflictError("请先撤回已发布成绩，再修改")
+    grade, _ = Grade.objects.update_or_create(
+        version=version,
+        defaults={"score": score, "comment": comment, "graded_by": actor,
+                  "status": Grade.Status.DRAFT, "published_at": None},
+    )
+    log_operation(actor, action="grade.save", target_type="grade", target_id=grade.pk, request=request)
+    return grade
+
+
+@transaction.atomic
+def change_grade(actor, grade_id, action, request=None):
+    grade = get_grade(grade_id)
+    version = teacher_version(actor, grade.version_id)
+    type(version).objects.select_for_update().get(pk=version.pk)
+    grade = Grade.objects.select_for_update().get(pk=grade.pk)
+    if action == "publish":
+        if grade.status != Grade.Status.DRAFT:
+            raise ConflictError("只有草稿成绩可以发布")
+        grade.status = Grade.Status.PUBLISHED
+        grade.published_at = timezone.now()
+    elif action == "withdraw":
+        if grade.status != Grade.Status.PUBLISHED:
+            raise ConflictError("只有已发布成绩可以撤回")
+        grade.status = Grade.Status.WITHDRAWN
+        grade.published_at = None
+    else:
+        raise BusinessError("非法操作")
+    grade.save()
+    log_operation(actor, action=f"grade.{action}", target_type="grade", target_id=grade.pk, request=request)
+    return grade
+
+
+@transaction.atomic
+def submit_appeal(actor, grade_id, reason, request=None):
+    grade = get_grade(grade_id)
+    assignment = grade.version.submission.assignment
+    ensure_assignment_access(actor, assignment)
+    if get_role(actor) != UserRole.STUDENT or grade.version.submission.student_id != actor.pk:
+        raise PermissionError("仅本人可以申诉")
+    grade = Grade.objects.select_for_update().get(pk=grade.pk)
+    if grade.status != Grade.Status.PUBLISHED:
+        raise ConflictError("仅已发布的成绩可以申诉")
+    if grade.appeals.filter(resolved_at__isnull=True).exists():
+        raise ConflictError("已有待处理申诉")
+    appeal = Appeal.objects.create(grade=grade, reason=reason, original_score=grade.score)
+    log_operation(actor, action="appeal.create", target_type="appeal", target_id=appeal.pk, request=request)
+    return appeal
+
+
+@transaction.atomic
+def resolve_appeal(actor, grade_id, appeal_id, reply, request=None):
+    grade = get_grade(grade_id)
+    teacher_version(actor, grade.version_id)
+    try:
+        appeal = Appeal.objects.select_for_update().get(pk=appeal_id, grade=grade)
+    except Appeal.DoesNotExist as exc:
+        raise NotFoundError("申诉不存在") from exc
+    if appeal.resolved_at:
+        raise ConflictError("申诉已处理")
+    appeal.reply = reply
+    appeal.resolved_at = timezone.now()
+    appeal.save(update_fields=["reply", "resolved_at"])
+    log_operation(actor, action="appeal.resolve", target_type="appeal", target_id=appeal.pk, request=request)
+    return appeal

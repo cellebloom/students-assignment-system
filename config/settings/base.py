@@ -93,6 +93,7 @@ INSTALLED_APPS = [
     "apps.submissions",
     "apps.audit",
     "apps.plagiarism",
+    "apps.grading",
 ]
 
 MIDDLEWARE = [

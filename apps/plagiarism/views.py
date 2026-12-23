@@ -1,13 +1,52 @@
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.shortcuts import render
+from django.db.models import F
+from django.http import Http404
+from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
 
 from apps.accounts.services import get_display_name
+from apps.assignments.models import Assignment
+from apps.courses.services import ensure_course_teacher
+from apps.submissions.models import SubmissionVersion
 from config.api import BusinessError, PermissionError
 
 from .engine import matching_fragments
+from .models import PlagiarismTask
 from .services import comparison_texts, get_similarity_result
+
+
+@login_required(login_url="login")
+@never_cache
+def plagiarism_page(request, assignment_id):
+    assignment = get_object_or_404(Assignment.objects.select_related("course"), pk=assignment_id)
+    try:
+        ensure_course_teacher(request.user, assignment.course)
+    except PermissionError as exc:
+        raise PermissionDenied from exc
+
+    tasks = PlagiarismTask.objects.filter(assignment=assignment).order_by("-id")
+    history = list(tasks[:20])
+    task_id = request.GET.get("task")
+    if task_id:
+        if not task_id.isascii() or not task_id.isdigit() or len(task_id) > 18:
+            raise Http404("查重任务不存在")
+        selected = get_object_or_404(tasks, pk=int(task_id))
+        if selected not in history:
+            history.append(selected)
+    else:
+        selected = history[0] if history else None
+
+    submitted_count = SubmissionVersion.objects.filter(
+        submission__assignment=assignment, is_valid=True,
+        version_no=F("submission__latest_version_no"),
+    ).count()
+    return render(request, "plagiarism/index.html", {
+        "assignment": assignment,
+        "history": history,
+        "selected": selected,
+        "submitted_count": submitted_count,
+    })
 
 
 def _highlighted_segments(text, ranges):
@@ -30,6 +69,7 @@ def comparison_page(request, result_id):
     except BusinessError as exc:
         return render(request, "plagiarism/comparison.html", {
             "assignment": result.task.assignment,
+            "task_id": result.task_id,
             "message": str(exc),
         }, status=400)
 
@@ -46,6 +86,7 @@ def comparison_page(request, result_id):
 
     return render(request, "plagiarism/comparison.html", {
         "assignment": result.task.assignment,
+        "task_id": result.task_id,
         "score_percent": result.score * 100,
         "documents": documents,
         "has_matches": bool(matches),

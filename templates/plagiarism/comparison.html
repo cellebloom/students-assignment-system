@@ -7,7 +7,7 @@
     <h1>相似片段对比</h1>
     <p>{{ assignment.course.name }} · {{ assignment.title }}{% if documents %} · 相似度 {{ score_percent|floatformat:2 }}%{% endif %}</p>
   </div>
-  <a class="btn btn-outline-primary" href="{% url 'assignment-detail' assignment.pk %}#check-result">返回作业查重</a>
+  <a class="btn btn-outline-primary" href="{% url 'plagiarism-page' assignment.pk %}?task={{ task_id }}">返回作业查重</a>
 </div>
 {% if message %}
 <p class="alert alert-warning" role="status">{{ message }}</p>

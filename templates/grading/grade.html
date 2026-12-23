@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}作业批改 · {{ student_name }}{% endblock %}
+{% block content %}
+<a href="{% url 'assignment-detail' assignment.pk %}">← 返回作业详情</a>
+<div class="card mt-3 mb-3"><div class="card-body">
+  <h4>作业批改 · {{ student_name }}</h4>
+  <p>{{ assignment.title }} · 版本 v{{ version.version_no }} · {{ version.submitted_at|date:"Y-m-d H:i" }}</p>
+  <p><a class="btn btn-outline-primary" href="{% url 'api-version-download' version.pk %}">下载 {{ version.original_name }}</a></p>
+  <p>成绩状态：{% if grade %}{{ grade.get_status_display }}{% else %}尚未批改{% endif %}</p>
+  {% if error %}<div class="alert alert-warning">{{ error }}</div>{% endif %}
+  {% if grade.status == 'published' %}
+  <p class="fs-4">{{ grade.score }} / 100</p>
+  <p>{{ grade.comment|linebreaksbr }}</p>
+  <p>发布时间：{{ grade.published_at|date:"Y-m-d H:i" }}</p>
+  <form method="post">{% csrf_token %}<button class="btn btn-outline-danger" name="action" value="withdraw">撤回成绩</button></form>
+  {% else %}
+  <form method="post">{% csrf_token %}{{ form.as_p }}
+    <button class="btn btn-primary" name="action" value="save">保存成绩草稿</button>
+  </form>
+  {% if grade.status == 'draft' %}
+  <form method="post" class="mt-3">{% csrf_token %}<button class="btn btn-success" name="action" value="publish">发布已保存成绩</button></form>
+  {% endif %}
+  {% endif %}
+</div></div>
+{% if grade %}
+<div class="card"><div class="card-body">
+  <h5>学生申诉</h5>
+  {% for appeal in grade.appeals.all %}
+  <section class="border rounded p-3 mb-3">
+    <p>{{ appeal.created_at|date:"Y-m-d H:i" }} · 申诉时成绩 {{ appeal.original_score }}</p>
+    <p>{{ appeal.reason|linebreaksbr }}</p>
+    {% if appeal.resolved_at %}
+    <p><strong>已处理</strong> · {{ appeal.resolved_at|date:"Y-m-d H:i" }}</p><p>{{ appeal.reply|linebreaksbr }}</p>
+    {% else %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="appeal_id" value="{{ appeal.pk }}">
+      {{ reply_form.as_p }}<button class="btn btn-primary" name="action" value="resolve">提交处理回复</button>
+    </form>
+    {% endif %}
+  </section>
+  {% empty %}<p class="text-muted">暂无申诉</p>{% endfor %}
+</div></div>
+{% endif %}
+{% endblock %}
