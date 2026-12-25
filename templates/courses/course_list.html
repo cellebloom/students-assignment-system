@@ -3,7 +3,7 @@
 {% block title %}我的课程 · 作业管理系统{% endblock %}
 {% block content %}
 <div class="page-heading">
-  <div><span class="eyebrow">MY COURSES</span><h1>我的课程</h1><p>在每一门课程里，探索新的可能。</p></div>
+  <div><h1>我的课程</h1></div>
   <div class="d-flex align-items-center gap-3">
     <span class="course-count">共 {{ courses|length }} 门课程</span>
     {% if can_create_course %}
@@ -11,7 +11,7 @@
     {% endif %}
   </div>
 </div>
-<div class="course-grid">{% for course in courses %}<article class="panel course-tile"><a class="course-cover cover-{% cycle 'blue' 'teal' 'violet' %}" href="{% url 'course-detail' course.pk %}"><span>{{ course.code }}</span><b aria-hidden="true">{% cycle '⌘' '▥' '〈/〉' %}</b><small>EXPLORE · LEARN · GROW</small></a><div class="course-tile-body"><span class="status-pill green">{{ course.get_status_display }}</span><h2><a href="{% url 'course-detail' course.pk %}">{{ course.name }}</a></h2><p>{{ course.semester }}</p><div class="course-tile-footer"><span>教师 · {{ course.teacher_name }}</span><a href="{% url 'course-detail' course.pk %}">查看课程 ↗</a></div></div></article>{% empty %}<section class="panel empty-state">暂无课程<br><small>{% if can_create_course %}点击右上角“新建课程”，创建你的第一门课程。{% else %}学生加入课程后即可在这里查看。{% endif %}</small></section>{% endfor %}</div>
+<div class="course-grid">{% for course in courses %}<article class="panel course-tile"><a class="course-cover cover-{% cycle 'blue' 'teal' 'violet' %}" href="{% url 'course-detail' course.pk %}"><span>{{ course.code }}</span><b aria-hidden="true">{% cycle '⌘' '▥' '〈/〉' %}</b></a><div class="course-tile-body"><span class="status-pill green">{{ course.get_status_display }}</span><h2><a href="{% url 'course-detail' course.pk %}">{{ course.name }}</a></h2><p>{{ course.semester }}</p><div class="course-tile-footer"><span>教师 · {{ course.teacher_name }}</span><a href="{% url 'course-detail' course.pk %}">查看课程 ↗</a></div></div></article>{% empty %}<section class="panel empty-state">暂无课程</section>{% endfor %}</div>
 
 {% if can_create_course %}
 <div class="modal fade" id="course-modal" tabindex="-1" aria-labelledby="course-modal-title">
@@ -40,9 +40,8 @@
             <option value="{{ semester }}"{% if semester == default_semester %} selected{% endif %}>{{ semester }}</option>
             {% endfor %}
           </select>
-          <div class="form-text">学期按「年份 + 春/秋」统一命名，创建后不再改动。</div>
+          <div class="form-text">创建后不可修改。</div>
         </div>
-        <p class="form-text mb-0">创建后你将成为该课程的负责教师，可继续添加学生与助教。</p>
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" data-bs-dismiss="modal" type="button">取消</button>

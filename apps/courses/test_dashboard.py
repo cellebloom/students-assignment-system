@@ -53,7 +53,7 @@ class DashboardTests(TestCase):
         response = self.client.get("/home/")
         self.assertEqual(response.context["pending_count"], 1)
         self.assertContains(response, "已发布题目")
-        self.assertContains(response, "查看课程内容与作业")
+        self.assertContains(response, "<h3>我的课程</h3>", html=True)
         self.assertNotContains(response, "查看课程与成员")
         Submission.objects.create(assignment=self.published, student=self.student, latest_version_no=1, status="submitted")
         response = self.client.get("/home/")

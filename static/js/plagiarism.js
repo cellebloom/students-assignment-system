@@ -22,6 +22,56 @@ $(function () {
       '达到阈值 ' + group.flagged_count + ' / ' + group.possible_count +
       ' 对 · 组内相似度 ' + percent(group.min_score) + '–' + percent(group.max_score)
     ).appendTo($body);
+    // Keep an explicit entry to the full-text comparison above the matrix.
+    var pairs = [];
+    group.matrix.forEach(function (row, i) {
+      row.forEach(function (cell, j) {
+        if (j > i && cell && cell.flagged && cell.comparison_url) {
+          pairs.push({
+            label: memberLabel(group.members[i]) + ' 与 ' + memberLabel(group.members[j]),
+            score: cell.score,
+            url: cell.comparison_url,
+            reviewUrl: cell.review_url,
+            reviewStates: cell.review_states || []
+          });
+        }
+      });
+    });
+    pairs.sort(function (a, b) { return b.score - a.score; });
+    var $actions = $('<div class="mt-3 border-top pt-3">').appendTo($body);
+    $('<h6>').text('查看相似片段（黄色高亮）').appendTo($actions);
+    if (pairs.length <= 15) {
+      pairs.forEach(function (pair) {
+        var $row = $('<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">').appendTo($actions);
+        var $label = $('<div>').appendTo($row);
+        $('<span>').text(pair.label + ' · ' + percent(pair.score)).appendTo($label);
+        var states = pair.reviewStates.map(function (state) {
+          return { confirmed: '已认定抄袭', dismissed: '排除嫌疑', withdrawn: '待复核', pending: '待复核' }[state];
+        });
+        if (states.length) $('<small class="d-block text-muted">').text(states.join(' / ')).appendTo($label);
+        var $buttons = $('<div class="d-flex gap-2">').appendTo($row);
+        $('<a class="btn btn-sm btn-outline-primary">').attr('href', pair.url)
+          .attr('aria-label', '查看相似片段：' + pair.label).text('查看相似片段').appendTo($buttons);
+        $('<a class="btn btn-sm btn-outline-danger">').attr('href', pair.reviewUrl).text('人工复核 / 判为抄袭').appendTo($buttons);
+      });
+    } else {
+      var $row = $('<div class="d-flex flex-wrap align-items-end gap-2">').appendTo($actions);
+      var $field = $('<div class="flex-grow-1">').appendTo($row);
+      var selectId = 'compare-pair-' + index;
+      $('<label class="form-label">').attr('for', selectId).text('选择两位学生').appendTo($field);
+      var $select = $('<select class="form-select">').attr('id', selectId).appendTo($field);
+      pairs.forEach(function (pair) {
+        $('<option>').val(pair.url).text(pair.label + ' · ' + percent(pair.score)).appendTo($select);
+      });
+      var $button = $('<a class="btn btn-primary">').attr('href', $select.val())
+        .text('查看相似片段').appendTo($row);
+      var $review = $('<a class="btn btn-outline-danger">').attr('href', pairs[0].reviewUrl)
+        .text('人工复核').appendTo($row);
+      $select.on('change', function () {
+        $button.attr('href', $select.val());
+        $review.attr('href', pairs[this.selectedIndex].reviewUrl);
+      });
+    }
     var $details = $('<details class="mt-3">').appendTo($body);
     $('<summary class="text-primary fw-semibold">').text('查看组内相似度矩阵').appendTo($details);
     var $wrap = $('<div class="table-responsive mt-3">').appendTo($details);
@@ -51,7 +101,6 @@ $(function () {
         }
       });
     });
-    $('<p class="small text-muted mb-0">').text('黄色单元格达到提醒阈值，点击数值可查看双栏全文及相似片段。').appendTo($details);
     $details.prop('open', group.members.length <= 6);
     return $card;
   }
@@ -85,7 +134,7 @@ $(function () {
     }
     $('<h4 class="mt-4 mb-2">').text('高相似作业分组').appendTo($result);
     $('<p class="text-muted">').text(
-      '按达到阈值的配对建立关联组。同组学生之间可能存在低相似度，具体关系请以矩阵为准。相似度仅供教师复核。'
+      '同组内的相似度可能低于阈值，以对比矩阵为准。'
     ).appendTo($result);
     groups.forEach(function (group, index) { $result.append(groupCard(group, index)); });
   }

@@ -2,35 +2,33 @@
 {% block title %}首页 · 作业管理系统{% endblock %}
 {% block content %}
 <div class="role-dashboard {% if is_teacher %}teacher-dashboard{% else %}student-dashboard{% endif %}">
-  <div class="welcome-line"><span>你好，{{ display_name }} <span class="welcome-dot"></span> 欢迎回到{% if is_teacher %}教学{% else %}学习{% endif %}空间</span><span>{% now "Y年m月d日" %} · 北京时间</span></div>
+  <div class="welcome-line"><span>你好，{{ display_name }}</span><span>{% now "Y年m月d日" %} · 北京时间</span></div>
   <section class="study-hero">
     <div class="hero-copy">
-      <span class="eyebrow">{% if is_teacher %}TEACHING WORKSPACE{% else %}让学习，每一步都有回应{% endif %}</span>
-      <h1>{% if is_teacher %}掌握每门课程，<br>及时跟进学生提交。{% else %}先看清要做什么，<br>再专注完成每一步。{% endif %}</h1>
-      <p>{% if is_teacher %}按课程查看提交进度，快速进入作业和学生提交页面。{% else %}首页只保留与你当前学习有关的课程、待完成任务和提交记录。{% endif %}</p>
+      <h1>{% if is_teacher %}教学工作台{% else %}学习首页{% endif %}</h1>
       <a class="btn btn-primary" href="{% url 'assignment-list' %}">{% if is_teacher %}管理课程作业{% else %}查看全部作业{% endif %} <span aria-hidden="true">↗</span></a>
     </div>
-    <div class="hero-art" aria-hidden="true"><div class="art-orbit"></div><div class="art-window"><div class="art-window-bar"><i></i><i></i><i></i></div><div class="art-note"><span>STUDY / GROW / REPEAT</span><strong>把每一天，<br>写成新的可能。</strong><div class="art-line"></div><div class="art-line short"></div><div class="art-check">✓ <small>又向前一步</small></div></div></div><div class="art-book book-one">LEARNING</div><div class="art-book book-two"></div><div class="floating-note">✦ <span>专注当下，自有回响</span></div><div class="art-pencil"></div></div>
+    <div class="hero-art" aria-hidden="true"><div class="art-orbit"></div><div class="art-window"><div class="art-window-bar"><i></i><i></i><i></i></div><div class="art-note"><div class="art-line"></div><div class="art-line short"></div><div class="art-check">✓</div></div></div><div class="art-book book-one"></div><div class="art-book book-two"></div><div class="floating-note">✦</div><div class="art-pencil"></div></div>
   </section>
 
   {% if is_teacher %}
   <section class="panel mb-4">
-    <div class="panel-heading"><h2>教学工具</h2><span class="section-kicker">教师工作区</span></div>
+    <div class="panel-heading"><h2>教学工具</h2></div>
     <div class="entry-grid teacher-entry-grid">
-      <a href="{% url 'course-list' %}" class="entry-card"><span class="entry-icon">▤</span><h3>课程管理</h3><p>查看课程与学生成员</p><span class="entry-arrow">↗</span></a>
+      <a href="{% url 'course-list' %}" class="entry-card"><span class="entry-icon">▤</span><h3>课程管理</h3><span class="entry-arrow">↗</span></a>
       <a href="{% url 'assignment-list' %}" class="entry-card"><span class="entry-icon violet">▧</span><h3>作业管理</h3><p>发布作业、查看提交与查重</p><span class="entry-arrow">↗</span></a>
     </div>
   </section>
   <section class="panel course-submission-panel">
     <div class="panel-heading">
-      <div><h2>各课程作业提交概览</h2><p class="heading-note">先区分课程，再逐份查看每个作业的提交人数</p></div>
+      <div><h2>各课程作业提交概览</h2></div>
       <a href="{% url 'course-list' %}">管理全部课程 ↗</a>
     </div>
     <div class="teacher-course-grid">
       {% for item in teacher_course_summaries %}
       <article class="teacher-course-summary">
         <div class="course-summary-top">
-          <div><span class="course-code">{{ item.course.code }}</span><h3>{{ item.course.name }}</h3><p>{{ item.student_count }} 名学生 · {{ item.assignment_count }} 份已发布作业</p></div>
+          <div><span class="course-code">{{ item.course.code }}</span><h3><a href="{% url 'course-detail' item.course.pk %}">{{ item.course.name }}</a></h3><p>{{ item.student_count }} 名学生 · {{ item.assignment_count }} 份已发布作业</p></div>
           <a class="course-detail-link" href="{% url 'course-detail' item.course.pk %}">进入课程 ↗</a>
         </div>
         <div class="assignment-submit-list">
@@ -46,7 +44,7 @@
           {% empty %}<div class="course-empty-assignments">这门课程还没有已发布的作业</div>{% endfor %}
         </div>
       </article>
-      {% empty %}<div class="empty-state span-all">还没有课程<br><small>创建课程后，可在这里分别查看提交进度</small></div>{% endfor %}
+      {% empty %}<div class="empty-state span-all">还没有课程</div>{% endfor %}
     </div>
   </section>
   <div class="teacher-recent-work">
@@ -55,7 +53,7 @@
       <div class="work-list">
         {% for submission in teacher_recent_submissions %}
         <a class="work-item" href="{% url 'assignment-detail' submission.assignment.pk %}"><span class="work-state received">✓</span><div><h3>{{ submission.student_name }} · {{ submission.assignment.title }}</h3><p>{{ submission.assignment.course.name }} · {{ submission.latest_submitted_at|date:"m月d日 H:i" }}</p></div><span class="activity-arrow">›</span></a>
-        {% empty %}<div class="empty-state">暂时还没有学生提交<br><small>新提交会按时间显示在这里</small></div>{% endfor %}
+        {% empty %}<div class="empty-state">暂时还没有学生提交</div>{% endfor %}
       </div>
     </section>
   </div>
@@ -63,13 +61,13 @@
   <div class="student-work-grid">
     <section class="panel pending-panel">
       <div class="panel-heading">
-        <div><h2>待完成作业 <span class="heading-count">{{ pending_count }}</span></h2><p class="heading-note">按截止时间排列，点击即可查看要求并提交</p></div>
+        <div><h2>待完成作业 <span class="heading-count">{{ pending_count }}</span></h2></div>
         <a href="{% url 'assignment-list' %}">全部作业 ↗</a>
       </div>
       <div class="work-list">
         {% for item in student_pending_assignments %}
         <a class="work-item" href="{% url 'assignment-detail' item.pk %}"><span class="work-state pending">!</span><div><h3>{{ item.title }}</h3><p>{{ item.course.name }} · 截止 {{ item.deadline|date:"m月d日 H:i" }}</p></div><span class="status-pill {{ item.overview_tone }}">{{ item.overview_status }}</span><span class="activity-arrow">›</span></a>
-        {% empty %}<div class="empty-state">当前没有待完成作业<br><small>已发布的新作业会直接出现在这里</small></div>{% endfor %}
+        {% empty %}<div class="empty-state">当前没有待完成作业</div>{% endfor %}
       </div>
     </section>
     <section class="panel">
@@ -77,16 +75,16 @@
       <div class="work-list">
         {% for submission in student_recent_submissions %}
         <a class="work-item" href="{% url 'assignment-detail' submission.assignment.pk %}"><span class="work-state submitted">✓</span><div><h3>{{ submission.assignment.title }}</h3><p>{{ submission.assignment.course.name }} · {{ submission.latest_submitted_at|date:"m月d日 H:i" }}</p></div><span class="activity-arrow">›</span></a>
-        {% empty %}<div class="empty-state">还没有提交记录<br><small>完成作业后可在这里快速回看</small></div>{% endfor %}
+        {% empty %}<div class="empty-state">还没有提交记录</div>{% endfor %}
       </div>
     </section>
   </div>
   <div class="student-lower-grid">
     <section class="panel">
-      <div class="panel-heading"><h2>学习入口</h2><span class="section-kicker">从这里开始</span></div>
+      <div class="panel-heading"><h2>学习入口</h2></div>
       <div class="entry-grid student-entry-grid">
-        <a href="{% url 'course-list' %}" class="entry-card"><span class="entry-icon">▤</span><h3>我的课程</h3><p>查看课程内容与作业</p><span class="entry-arrow">↗</span></a>
-        <a href="{% url 'assignment-list' %}" class="entry-card"><span class="entry-icon violet">▧</span><h3>作业列表</h3><p>查看待完成与提交记录</p><span class="entry-arrow">↗</span></a>
+        <a href="{% url 'course-list' %}" class="entry-card"><span class="entry-icon">▤</span><h3>我的课程</h3><span class="entry-arrow">↗</span></a>
+        <a href="{% url 'assignment-list' %}" class="entry-card"><span class="entry-icon violet">▧</span><h3>作业列表</h3><span class="entry-arrow">↗</span></a>
       </div>
     </section>
     <section class="panel" id="recent-courses">
@@ -94,7 +92,7 @@
       <div class="compact-course-list">
         {% for course in recent_courses %}
         <a class="compact-course" href="{% url 'course-detail' course.pk %}"><span class="compact-course-mark cover-{% cycle 'blue' 'teal' 'violet' %}">{{ course.code|slice:":2" }}</span><div><h3>{{ course.name }}</h3><p>{{ course.teacher_name }} · {{ course.semester }}</p></div><span class="activity-arrow">›</span></a>
-        {% empty %}<div class="empty-state">暂无课程<br><small>加入课程后即可开始学习</small></div>{% endfor %}
+        {% empty %}<div class="empty-state">暂无课程</div>{% endfor %}
       </div>
     </section>
   </div>

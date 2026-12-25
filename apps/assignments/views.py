@@ -10,6 +10,8 @@ from apps.accounts.models import UserRole
 from apps.accounts.services import get_role
 from apps.grading.models import Appeal
 from apps.grading.services import own_grades
+from apps.plagiarism.models import ReviewAppeal
+from apps.plagiarism.review import own_decisions
 from apps.courses.services import is_course_teacher
 from apps.submissions.services import get_my_submission
 from config.api import NotFoundError, PermissionError
@@ -38,7 +40,12 @@ class AssignmentDetailPageView(LoginRequiredMixin, TemplateView):
         context["can_view_grades"] = role == UserRole.STUDENT and not context["is_teacher"]
         if context["can_view_grades"]:
             context["published_grades"] = own_grades(self.request.user, assignment)
+            context["my_reviews"] = own_decisions(self.request.user, assignment)
         if role == UserRole.TEACHER and assignment.course.teacher_id == self.request.user.pk:
+            context["can_manage_grades"] = True
+            context["pending_review_appeals"] = ReviewAppeal.objects.filter(
+                decision__version__submission__assignment=assignment, resolved_at__isnull=True,
+            ).select_related("decision__version__submission__student")
             context["pending_appeals"] = Appeal.objects.filter(
                 grade__version__submission__assignment=assignment, resolved_at__isnull=True,
             ).select_related("grade__version__submission__student")

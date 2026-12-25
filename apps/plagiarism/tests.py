@@ -39,6 +39,13 @@ class EngineTests(SimpleTestCase):
         self.assertIn("数据库事务", left_excerpt["match"])
         self.assertEqual(left_excerpt["match"], right_excerpt["match"])
 
+    def test_identical_documents_highlight_the_entire_text(self):
+        text = "  标题。\n数据库事务保证一致性。\n"
+        self.assertEqual(matching_fragments(text, text), [{
+            "left_start": 0, "left_end": len(text), "right_start": 0, "right_end": len(text),
+        }])
+        self.assertEqual(matching_fragments("答案A", "答案A")[0]["left_end"], 3)
+
     def test_different_text_has_no_matching_fragments(self):
         self.assertEqual(matching_fragments("苹果香蕉水果分析", "数据库事务编程实现"), [])
 

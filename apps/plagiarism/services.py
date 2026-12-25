@@ -1,10 +1,15 @@
 import logging
 import math
+from datetime import timedelta
 
 from django.db import transaction
 from django.db.models import F
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
+from apps.accounts.models import UserRole
+from apps.accounts.services import get_role
+from apps.assignments.models import EXACT_MATCH_RESUBMISSION_DAYS, ExactMatchTreatment
 from apps.courses.services import ensure_course_teacher
 from apps.submissions.models import SubmissionVersion
 from apps.submissions.services import absolute_file_path
@@ -12,6 +17,7 @@ from config.api import BusinessError, ConflictError
 
 from .engine import extract_text, fragment_excerpt, matching_fragments, similarities, tokenize
 from .models import PlagiarismTask, SimilarityResult, TaskItem
+from .review import decide
 
 logger = logging.getLogger(__name__)
 
@@ -59,24 +65,48 @@ def run_task(actor, task):
         if len(valid) < 2:
             raise ValueError("成功解析的学生提交不足2份")
         scores = similarities(texts)
+        results, exact_pairs = [], []
+        for i, left in enumerate(valid):
+            for j in range(i + 1, len(valid)):
+                identical = texts[i] == texts[j]
+                score = 1.0 if identical else float(max(0, min(1, scores[i, j])))
+                result = SimilarityResult(task=task, left=left, right=valid[j], score=score)
+                results.append(result)
+                if identical:
+                    exact_pairs.append(result)
         with transaction.atomic():
-            SimilarityResult.objects.bulk_create(
-                [
-                    SimilarityResult(
-                        task=task, left=valid[i], right=valid[j], score=float(max(0, min(1, scores[i, j])))
-                    )
-                    for i in range(len(valid))
-                    for j in range(i + 1, len(valid))
-                ]
-            )
+            SimilarityResult.objects.bulk_create(results)
             task.status = "completed"
             task.save(update_fields=["status"])
+            if exact_pairs:
+                apply_exact_match_policy(actor, task.assignment, exact_pairs)
     except Exception:
         logger.exception("Plagiarism task failed: %s", task.pk)
         task.status = "failed"
         task.error = "成功解析的学生提交不足2份" if len(valid) < 2 else "计算失败，请检查服务日志后新建任务重试"
         task.save(update_fields=["status", "error"])
     return task
+
+
+def apply_exact_match_policy(actor, assignment, exact_pairs):
+    treatment = assignment.exact_match_treatment
+    if treatment not in ExactMatchTreatment.values or assignment.course.teacher_id != actor.pk or get_role(actor) != UserRole.TEACHER:
+        return
+    deadline = None
+    if treatment == ExactMatchTreatment.RESUBMIT:
+        deadline = timezone.now() + timedelta(days=EXACT_MATCH_RESUBMISSION_DAYS)
+    first_match = {}
+    for result in exact_pairs:
+        for item in (result.left, result.right):
+            first_match.setdefault(item.version.submission_id, (item.version_id, result))
+    # Use the same submission lock order as batch grade publication.
+    for submission_id in sorted(first_match):
+        version_id, result = first_match[submission_id]
+        decide(
+            actor, result, version_id, "confirmed",
+            "系统查重发现提取的全文与另一份提交完全相同，按本作业设置自动认定。",
+            treatment, deadline=deadline, automatic=True,
+        )
 
 
 def get_similarity_result(result_id):

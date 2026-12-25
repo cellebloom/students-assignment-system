@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from .models import LatePolicy
+from .models import ExactMatchTreatment, LatePolicy
 
 
 class AssignmentCreateSerializer(serializers.Serializer):
@@ -12,6 +12,7 @@ class AssignmentCreateSerializer(serializers.Serializer):
     attachment = serializers.FileField(required=False, max_length=255)
     deadline = serializers.DateTimeField()
     allow_resubmit = serializers.BooleanField(required=False, default=True)
+    exact_match_treatment = serializers.ChoiceField(choices=ExactMatchTreatment.choices, required=False, allow_blank=True)
     late_policy = serializers.ChoiceField(choices=LatePolicy.choices, required=False, default=LatePolicy.MARK_LATE)
     allowed_extensions = serializers.ListField(
         child=serializers.CharField(max_length=10), required=False, allow_empty=False
@@ -25,6 +26,7 @@ class AssignmentUpdateSerializer(serializers.Serializer):
     attachment = serializers.FileField(required=False, max_length=255)
     deadline = serializers.DateTimeField(required=False)
     allow_resubmit = serializers.BooleanField(required=False)
+    exact_match_treatment = serializers.ChoiceField(choices=ExactMatchTreatment.choices, required=False, allow_blank=True)
     late_policy = serializers.ChoiceField(choices=LatePolicy.choices, required=False)
     allowed_extensions = serializers.ListField(
         child=serializers.CharField(max_length=10), required=False, allow_empty=False
@@ -39,6 +41,7 @@ class AssignmentUpdateSerializer(serializers.Serializer):
 
 class PublishSerializer(serializers.Serializer):
     confirm = serializers.BooleanField()
+    exact_match_treatment = serializers.ChoiceField(choices=ExactMatchTreatment.choices, required=False, allow_blank=True)
 
     def validate_confirm(self, value):
         if not value:

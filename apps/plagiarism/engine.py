@@ -64,6 +64,9 @@ def _token_spans(text):
 
 def matching_fragments(left_text, right_text, min_tokens=3, max_fragments=8):
     """Locate substantial shared token sequences and preserve character offsets."""
+    if left_text and left_text == right_text:
+        return [{"left_start": 0, "left_end": len(left_text),
+                 "right_start": 0, "right_end": len(right_text)}]
     left = _token_spans(left_text)
     right = _token_spans(right_text)
     if not left or not right:

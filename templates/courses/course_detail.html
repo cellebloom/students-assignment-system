@@ -26,7 +26,6 @@
     </table>
   </div>
   <div class="tab-pane fade" id="tab-members">
-    <p class="text-muted small">“已加入”表示当前仍是本课程成员；“已移出”表示已退出本课程，与作业是否提交无关。</p>
     <table class="table table-sm align-middle">
       <thead><tr><th>账号</th><th>姓名</th><th>成员角色</th><th>课程成员状态</th><th></th></tr></thead>
       <tbody id="member-rows"><tr><td colspan="5" class="text-muted">加载中…</td></tr></tbody>
@@ -61,13 +60,12 @@
         <div class="mb-2"><label class="form-label" for="new-title">标题</label><input class="form-control" id="new-title" maxlength="200" required></div>
         <div class="mb-2">
           <label class="form-label" for="new-description">作业要求（文字）</label>
-          <textarea class="form-control" id="new-description" rows="3" aria-describedby="assignment-content-help" placeholder="输入题目、作业要求或完成说明"></textarea>
-          <div class="form-text" id="assignment-content-help">可填写文字要求、上传作业附件，或两者同时提供。</div>
+          <textarea class="form-control" id="new-description" rows="3"></textarea>
         </div>
         <div class="mb-3">
           <label class="form-label" for="new-attachment">作业附件（选填）</label>
           <input class="form-control" id="new-attachment" type="file" accept=".pdf,.doc,.docx,.txt,.md,.zip,.png,.jpg,.jpeg,.ppt,.pptx,.xls,.xlsx" aria-describedby="assignment-attachment-help">
-          <div class="form-text" id="assignment-attachment-help">可上传题目或说明文件，支持 PDF、Word、TXT、Markdown、ZIP、图片、PPT、Excel，最大 10MB。发布后学生可下载。</div>
+          <div class="form-text" id="assignment-attachment-help">支持 PDF、Word、TXT、Markdown、ZIP、图片、PPT、Excel，最大 10MB。</div>
         </div>
         <div class="mb-2"><label class="form-label" for="new-deadline">截止时间</label><input class="form-control" id="new-deadline" type="datetime-local" required></div>
         <div class="mb-2"><label class="form-label" for="new-extensions">学生提交允许的扩展名（逗号分隔）</label><input class="form-control" id="new-extensions" value="pdf,docx,txt"></div>
@@ -91,6 +89,38 @@
     </div>
   </div>
 </div>
+<div class="modal fade" id="publish-assignment-modal" tabindex="-1" aria-labelledby="publish-assignment-title">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="publish-assignment-title">发布作业</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <form id="publish-assignment-form">
+        <div class="modal-body">
+          <div id="publish-assignment-error" class="alert alert-danger d-none" role="alert"></div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="new-exact-match" aria-controls="new-exact-match-options">
+            <label class="form-check-label" for="new-exact-match">提取的全文完全相同时自动认定抄袭</label>
+          </div>
+          <div id="new-exact-match-options" class="mt-2 d-none">
+            <label class="form-label" for="new-exact-match-treatment">自动处理方式</label>
+            <select class="form-select" id="new-exact-match-treatment" aria-describedby="new-exact-match-help">
+              <option value="">请选择</option>
+              <option value="zero">记零分，随其他成绩发布</option>
+              <option value="resubmit">要求重新提交，查重后 7 天内有效</option>
+            </select>
+            <div id="new-exact-match-help" class="form-text">运行查重时生效，仅比较可提取的文字。统一答案或模板也可能触发。</div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+          <button type="submit" class="btn btn-primary" id="btn-confirm-publish">发布</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
 {% endif %}
 {% endblock %}
 {% block scripts %}
@@ -98,5 +128,5 @@
 window.COURSE_ID = {{ course.id }};
 window.IS_TEACHER = {{ is_teacher|yesno:"true,false" }};
 </script>
-<script src="{% static 'js/course_detail.js' %}?v=20261118-3"></script>
+<script src="{% static 'js/course_detail.js' %}?v=title-links-1"></script>
 {% endblock %}

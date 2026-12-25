@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}个人中心 · 作业管理系统{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>个人中心</h1></div>
+<section class="card col-lg-6">
+  <div class="card-body">
+    <h2 class="h5 mb-3">修改密码</h2>
+    {% for message in messages %}
+    <div class="alert alert-success" role="status">{{ message }}</div>
+    {% endfor %}
+    <form method="post">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      {% for field in form %}
+      <div class="mb-3">
+        {{ field.label_tag }}
+        {{ field }}
+        {% for error in field.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+      </div>
+      {% endfor %}
+      <button type="submit" class="btn btn-primary">保存密码</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

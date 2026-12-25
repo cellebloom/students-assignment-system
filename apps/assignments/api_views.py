@@ -61,7 +61,10 @@ class AssignmentPublishView(APIView):
         assignment = get_assignment_or_404(assignment_id)
         serializer = PublishSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        result = publish_assignment(actor=request.user, assignment=assignment)
+        result = publish_assignment(
+            actor=request.user, assignment=assignment,
+            exact_match_treatment=serializer.validated_data.get("exact_match_treatment"),
+        )
         return success_response(result, request=request)
 
 

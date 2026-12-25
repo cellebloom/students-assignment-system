@@ -10,7 +10,7 @@ from apps.courses.services import ensure_course_teacher
 from config.api import success_response
 
 from .grouping import similarity_groups
-from .models import PlagiarismTask
+from .models import PlagiarismTask, ReviewDecision
 from .services import create_task, get_similarity_result, result_fragments, run_task
 
 
@@ -39,8 +39,11 @@ def report(task):
 
     items = list(task.items.select_related("version__submission__student__profile"))
     lookup = {i.pk: describe(i) for i in items}
-    all_results = list(task.results.select_related("left", "right").order_by("-score", "id"))
+    all_results = list(task.results.select_related("left", "right").prefetch_related("decisions").order_by("-score", "id"))
     suspicious_results = [result for result in all_results if result.score >= task.threshold]
+    confirmed_versions = set(ReviewDecision.objects.filter(
+        version_id__in=[item.version_id for item in items], status=ReviewDecision.Status.CONFIRMED,
+    ).values_list("version_id", flat=True))
     return dict(
         id=task.pk,
         status=task.status,
@@ -49,7 +52,7 @@ def report(task):
         items=list(lookup.values()),
         checked_pairs=len(all_results),
         suspicious_count=len(suspicious_results),
-        groups=similarity_groups(all_results, lookup, task.threshold),
+        groups=similarity_groups(all_results, lookup, task.threshold, confirmed_versions),
         results=[
             dict(
                 id=r.pk,

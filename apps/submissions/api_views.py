@@ -7,6 +7,7 @@ from django.http import FileResponse
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.views import APIView
 
+from apps.accounts.services import get_role
 from apps.assignments.services import get_assignment_or_404
 from apps.courses.services import ensure_course_access, ensure_course_teacher
 from config.api import StandardPagination, success_response
@@ -38,7 +39,13 @@ class AssignmentSubmissionUploadView(APIView):
         queryset = list_submissions(request.user, assignment)
         paginator = StandardPagination()
         page = paginator.paginate_queryset(queryset, request, view=self)
-        return paginator.get_paginated_response([serialize_teacher_submission(item) for item in page])
+        rows = [serialize_teacher_submission(item) for item in page]
+        if get_role(request.user) != "teacher" or assignment.course.teacher_id != request.user.pk:
+            for row in rows:
+                for field in ("grade_status", "grade_score", "review_status", "pending_appeal",
+                              "resubmission_status", "resubmit_deadline", "resubmitted_from"):
+                    row.pop(field, None)
+        return paginator.get_paginated_response(rows)
 
     def post(self, request, assignment_id: int):
         assignment = get_assignment_or_404(assignment_id)
@@ -64,7 +71,15 @@ class MySubmissionView(APIView):
     def get(self, request, assignment_id: int):
         assignment = get_assignment_or_404(assignment_id)
         ensure_course_access(request.user, assignment.course)
-        return success_response(serialize_submission(get_my_submission(request.user, assignment)), request=request)
+        submission = get_my_submission(request.user, assignment)
+        data = serialize_submission(submission)
+        if data and submission.latest_version_no is not None:
+            from apps.grading.models import Grade
+            from apps.plagiarism.review import resubmit_deadline
+            grade = Grade.objects.filter(version__submission=submission, version__version_no=submission.latest_version_no).first()
+            data["grade_status"] = "published" if grade and grade.status == Grade.Status.PUBLISHED else "awaiting"
+            data["needs_resubmission"] = bool(resubmit_deadline(request.user, assignment))
+        return success_response(data, request=request)
 
 
 class SubmissionVersionCollectionView(APIView):

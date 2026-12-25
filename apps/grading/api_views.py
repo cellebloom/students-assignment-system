@@ -5,7 +5,7 @@ from apps.assignments.services import get_assignment_or_404
 from config.api import success_response
 
 from .models import Grade
-from .services import change_grade, own_grades, save_grade, teacher_version
+from .services import change_grade, grading_progress, own_grades, publish_assignment, save_grade, teacher_version
 
 
 class GradeInput(serializers.Serializer):
@@ -50,3 +50,13 @@ class MyGradeView(APIView):
     def get(self, request, assignment_id):
         grades = own_grades(request.user, get_assignment_or_404(assignment_id))
         return success_response([serialize_grade(grade) for grade in grades], request=request)
+
+
+class BatchPublishView(APIView):
+    def get(self, request, assignment_id):
+        return success_response(grading_progress(request.user, get_assignment_or_404(assignment_id)), request=request)
+
+    def post(self, request, assignment_id):
+        assignment = get_assignment_or_404(assignment_id)
+        count = publish_assignment(request.user, assignment, request=request)
+        return success_response({"count": count, **grading_progress(request.user, assignment)}, request=request)

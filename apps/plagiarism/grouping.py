@@ -4,7 +4,7 @@ from itertools import combinations
 from django.urls import reverse
 
 
-def similarity_groups(results, members, threshold):
+def similarity_groups(results, members, threshold, confirmed_versions=()):
     adjacency = {}
     pairs = {}
     for result in results:
@@ -39,10 +39,16 @@ def similarity_groups(results, members, threshold):
                     row.append(None)
                 else:
                     flagged = pair.score >= threshold
+                    decisions = {decision.version_id: decision.status for decision in pair.decisions.all()}
                     row.append({
                         "score": pair.score,
                         "flagged": flagged,
                         "comparison_url": reverse("plagiarism-comparison", args=[pair.pk]) if flagged else None,
+                        "review_url": reverse("plagiarism-review", args=[pair.pk]) if flagged else None,
+                        "review_states": [
+                            "confirmed" if version_id in confirmed_versions else decisions.get(version_id, "pending")
+                            for version_id in (members[left]["version_id"], members[right]["version_id"])
+                        ],
                     })
             matrix.append(row)
         groups.append({

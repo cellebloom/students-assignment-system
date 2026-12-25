@@ -1,12 +1,15 @@
 """Role-aware overview using existing course, assignment and submission records."""
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
+from django.db.models import F
 from django.utils import timezone
 from django.views.generic import TemplateView
 
 from apps.accounts.services import get_display_name, get_role
 from apps.assignments.models import Assignment, AssignmentRecipient, RecipientStatus
 from apps.submissions.models import Submission
+from apps.grading.models import Grade
+from apps.plagiarism.models import ReviewDecision
 
 from .models import CourseMember, MemberRole, MemberStatus
 from .services import list_courses_for
@@ -23,9 +26,22 @@ def overview_data(user):
         submissions = submissions.filter(student=user)
     submitted_ids = set(submissions.values_list("assignment_id", flat=True))
     pending = assignments.filter(status="published").exclude(pk__in=submitted_ids)
+    published_ids, resubmit_ids = set(), set()
+    if not teacher:
+        published_ids = set(Grade.objects.filter(
+            version__submission__student=user, status="published", version__version_no=F("version__submission__latest_version_no"),
+            version__submission__assignment__in=assignments,
+        ).values_list("version__submission__assignment_id", flat=True))
+        resubmit_ids = set(ReviewDecision.objects.filter(
+            version__submission__student=user, status="confirmed", treatment="resubmit",
+            resubmit_deadline__gte=timezone.now(), version__version_no=F("version__submission__latest_version_no"),
+            version__submission__assignment__in=assignments,
+        ).values_list("version__submission__assignment_id", flat=True))
+        pending = assignments.filter(pk__in=resubmit_ids) | pending
     return {"is_teacher": teacher, "overview_courses": courses, "overview_assignments": assignments,
             "overview_submissions": submissions, "pending_assignments": pending,
-            "submitted_ids": submitted_ids, "display_name": get_display_name(user)}
+            "submitted_ids": submitted_ids, "published_ids": published_ids, "resubmit_ids": resubmit_ids,
+            "display_name": get_display_name(user)}
 
 
 def decorate_assignments(items, data):
@@ -33,6 +49,10 @@ def decorate_assignments(items, data):
         if data["is_teacher"]:
             item.overview_status = item.get_status_display()
             item.overview_tone = "green" if item.status == "published" else "muted"
+        elif item.pk in data["resubmit_ids"]:
+            item.overview_status, item.overview_tone = "需要重新提交", "amber"
+        elif item.pk in data["published_ids"]:
+            item.overview_status, item.overview_tone = "成绩已发布", "green"
         elif item.pk in data["submitted_ids"]:
             item.overview_status, item.overview_tone = "已提交", "green"
         elif item.status == "closed":

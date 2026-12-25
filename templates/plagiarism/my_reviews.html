@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}我的查重复核{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>我的查重复核</h1><p>{{ assignment.title }}</p></div>
+  <a class="btn btn-outline-primary" href="{% url 'assignment-detail' assignment.pk %}">返回作业</a>
+</div>
+{% if error %}<div class="alert alert-warning" role="alert">{{ error }}</div>{% endif %}
+{% for decision in decisions %}
+{% with latest=decision.appeals.all.0 %}
+<section class="card mb-4"><div class="card-body">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <div><h5 class="mb-1">提交版本 v{{ decision.version.version_no }}</h5><span class="text-muted">{{ decision.version.original_name }}</span></div>
+    <span class="badge {% if decision.status == 'confirmed' %}bg-danger{% else %}bg-secondary{% endif %}">{{ decision.get_status_display }}</span>
+  </div>
+  <div class="bg-light border rounded p-3 mb-4">
+    <h6>当前处理</h6>
+    <p class="mb-2">{{ decision.reason|linebreaksbr }}</p>
+    {% if decision.status != 'withdrawn' and decision.treatment %}
+    <p class="mb-2"><strong>{{ decision.get_treatment_display }}</strong></p>
+    {% if decision.resubmit_deadline %}
+    <p class="mb-2">重交截止 {{ decision.resubmit_deadline|date:"Y-m-d H:i" }}（北京时间）</p>
+    {% if decision.version.version_no != decision.version.submission.latest_version_no %}
+    <span class="badge bg-success">已提交新版本</span>
+    {% elif decision.resubmit_deadline >= now %}
+    <a class="btn btn-sm btn-primary" href="{% url 'assignment-detail' assignment.pk %}">进入作业重交</a>
+    {% else %}<span class="badge bg-warning text-dark">个人重交期限已过</span>{% endif %}
+    {% endif %}
+    {% endif %}
+  </div>
+
+  <h6 class="mb-3">申诉进度</h6>
+  {% for appeal in decision.appeals.all %}
+  <article class="border rounded p-3 mb-3">
+    <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
+      {% if appeal.resolved_at %}
+      <strong>{% if appeal.outcome %}{{ appeal.get_outcome_display }}{% else %}已回复{% endif %}</strong>
+      {% else %}<strong class="text-primary">待教师处理</strong>{% endif %}
+      <span class="small text-muted">提交于 {{ appeal.created_at|date:"Y-m-d H:i" }}</span>
+    </div>
+    <p class="small text-muted mb-1">学生陈述</p><p>{{ appeal.reason|linebreaksbr }}</p>
+    {% if appeal.resolved_at %}
+    <div class="border-top pt-3">
+      <p class="small text-muted mb-1">教师处理于 {{ appeal.resolved_at|date:"Y-m-d H:i" }}</p>
+      {% if appeal.outcome_detail %}<p class="fw-semibold mb-1">{{ appeal.outcome_detail }}</p>{% endif %}
+      <p class="mb-0">{{ appeal.reply|linebreaksbr }}</p>
+    </div>
+    {% endif %}
+  </article>
+  {% empty %}<p class="text-muted">还没有申诉记录。</p>{% endfor %}
+
+  {% if decision.status == 'confirmed' %}
+    {% if decision.resubmit_deadline and decision.version.version_no == decision.version.submission.latest_version_no and decision.resubmit_deadline >= now %}
+    <p class="small text-muted">申诉期间，重交期限继续计算。</p>
+    {% endif %}
+    {% if not latest or latest.resolved_at %}
+      {% if latest %}<details class="mt-3"><summary>有新证据，补充申诉材料</summary>{% endif %}
+      <form method="post" class="mt-3">{% csrf_token %}
+        <input type="hidden" name="decision_id" value="{{ decision.pk }}">
+        <label class="form-label" for="appeal-reason-{{ decision.pk }}">{% if latest %}新增理由与证据{% else %}申诉理由与证据{% endif %}</label>
+        <textarea id="appeal-reason-{{ decision.pk }}" class="form-control mb-2" name="reason" required maxlength="2000" rows="4"
+          placeholder="说明有异议的片段、原因，以及可核实的引用来源或创作记录。"></textarea>
+        <button class="btn btn-primary">{% if latest %}提交补充材料{% else %}提交申诉{% endif %}</button>
+      </form>
+      {% if latest %}</details>{% endif %}
+    {% endif %}
+  {% endif %}
+</div></section>
+{% endwith %}
+{% empty %}<div class="card"><div class="card-body">暂无人工复核结果</div></div>{% endfor %}
+{% endblock %}

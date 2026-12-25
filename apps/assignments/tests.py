@@ -64,6 +64,15 @@ class AssignmentRequirementsTests(TestCase):
             self.assertEqual(response.json()["data"]["description"], description)
             self.assertIsNone(response.json()["data"]["attachment"])
 
+    def test_publish_saves_exact_match_policy_and_rejects_invalid_treatment(self):
+        assignment, data = self.create_with_attachment()
+        self.assertEqual(data["exact_match_treatment"], "")
+        url = f"/api/v1/assignments/{assignment.pk}/publish/"
+        self.assertEqual(self.client.post(url, {"confirm": True, "exact_match_treatment": "deduct"}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(url, {"confirm": True, "exact_match_treatment": "resubmit"}, format="json").status_code, 200)
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.exact_match_treatment, "resubmit")
+
     def test_file_only_and_combined_requirements_publish_and_download(self):
         for description in ["", "请阅读附件要求"]:
             self.client.force_authenticate(self.teacher)

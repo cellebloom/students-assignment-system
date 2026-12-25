@@ -87,6 +87,7 @@ def comparison_page(request, result_id):
     return render(request, "plagiarism/comparison.html", {
         "assignment": result.task.assignment,
         "task_id": result.task_id,
+        "result_id": result.pk,
         "score_percent": result.score * 100,
         "documents": documents,
         "has_matches": bool(matches),

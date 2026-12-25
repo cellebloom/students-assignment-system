@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}人工复核 · {{ assignment.title }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>查重人工复核</h1><p>{{ assignment.title }}</p></div>
+<a class="btn btn-outline-primary" href="{% url 'plagiarism-page' assignment.pk %}?task={{ result.task_id }}">返回查重</a></div>
+<a class="btn btn-primary mb-3" href="{% url 'plagiarism-comparison' result.pk %}">查看相似片段（双栏高亮）</a>
+{% if error %}<div class="alert alert-warning">{{ error }}</div>{% endif %}
+<div class="row g-3">
+{% for item in participants %}
+<div class="col-md-6"><section class="card mb-3"><div class="card-body">
+<h5>{{ item.name }} · v{{ item.version.version_no }}</h5>
+<p>{{ item.version.original_name }}</p>
+{% with decision=item.decision %}
+{% if decision.status == 'confirmed' %}<span class="badge bg-danger">已认定抄袭</span>
+{% elif decision.status == 'dismissed' %}<span class="badge bg-success">排除嫌疑</span>
+{% else %}<span class="badge bg-warning text-dark">待复核</span>{% endif %}
+{% if decision and decision.status != 'withdrawn' %}
+<p class="mt-3">{{ decision.reason|linebreaksbr }}</p>
+{% if decision.treatment %}<p>处理方式：{{ decision.get_treatment_display }}</p>{% endif %}
+{% if decision.resubmit_deadline %}<p>重交截止：{{ decision.resubmit_deadline|date:"Y-m-d H:i" }}</p>{% endif %}
+{% if decision.result_id != result.pk %}
+<a class="btn btn-outline-primary" href="{% url 'plagiarism-review' decision.result_id %}">打开原认定记录</a>
+{% else %}
+{% if decision.treatment == 'zero' and not item.has_zero_grade %}
+<form method="post" class="mb-2" onsubmit="return confirm('确认将该版本录入为零分草稿？')">{% csrf_token %}
+<input type="hidden" name="version_id" value="{{ item.version.pk }}">
+<button class="btn btn-primary" name="action" value="apply_zero">补录 0 分草稿</button>
+</form>
+{% endif %}
+<form method="post" onsubmit="return confirm('确认撤销该学生的复核结果？')">{% csrf_token %}
+<input type="hidden" name="version_id" value="{{ item.version.pk }}">
+<input type="hidden" name="reason" value="撤销复核">
+<button class="btn btn-outline-danger" name="action" value="withdraw">撤销认定</button>
+<a class="btn btn-outline-primary" href="{% url 'grade-page' item.version.pk %}">进入评分</a>
+</form>
+{% endif %}
+{% else %}
+<form method="post" class="mt-3" onsubmit="return confirm('确认保存对该学生的人工复核结果？')">{% csrf_token %}
+<input type="hidden" name="version_id" value="{{ item.version.pk }}">
+<label class="form-label">复核理由</label><textarea class="form-control mb-2" name="reason" rows="3" maxlength="2000" required></textarea>
+<label class="form-label">确认抄袭后的处理方式</label>
+<select class="form-select mb-2" name="treatment" data-review-treatment>
+  <option value="">请选择处理方式</option>
+  {% for value,label in treatments %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+</select>
+<div data-resubmit-deadline hidden>
+  <label class="form-label" for="deadline-{{ item.version.pk }}">重交截止时间（北京时间）</label>
+  <input class="form-control mb-3" id="deadline-{{ item.version.pk }}" type="datetime-local" name="deadline" disabled>
+</div>
+<p class="small text-muted">零分保存为草稿，发布后学生可见。部分扣分需在评分页录入。</p>
+<button class="btn btn-danger" name="action" value="confirmed">判为抄袭</button>
+<button class="btn btn-outline-success" name="action" value="dismissed" formnovalidate>排除嫌疑</button>
+</form>
+{% endif %}
+{% if decision and decision.result_id == result.pk %}
+<h6 class="mt-4">申诉记录</h6>
+{% for appeal in decision.appeals.all %}
+<div class="border rounded p-3 mb-3">
+  <p class="small text-muted">学生提交于 {{ appeal.created_at|date:"Y-m-d H:i" }}</p>
+  <p>{{ appeal.reason|linebreaksbr }}</p>
+  {% if appeal.resolved_at %}
+  <p class="fw-semibold mb-1">{% if appeal.outcome %}{{ appeal.get_outcome_display }}{% else %}已回复{% endif %}</p>
+  {% if appeal.outcome_detail %}<p>{{ appeal.outcome_detail }}</p>{% endif %}
+  <p>{{ appeal.reply|linebreaksbr }}</p>
+  {% else %}
+  <form method="post" data-appeal-reply onsubmit="return confirm('确认提交申诉结论？学生将看到结果与说明。')">{% csrf_token %}
+    <input type="hidden" name="appeal_id" value="{{ appeal.pk }}">
+    <label class="form-label" for="outcome-{{ appeal.pk }}">处理结论</label>
+    <select id="outcome-{{ appeal.pk }}" class="form-select mb-2" name="outcome" required>
+      <option value="">请选择结论</option>
+      {% for value,label in outcomes %}{% if decision.status != 'withdrawn' or value == 'revoke' %}<option value="{{ value }}">{{ label }}</option>{% endif %}{% endfor %}
+    </select>
+    <div data-adjust-treatment hidden>
+      <label class="form-label" for="treatment-{{ appeal.pk }}">调整后的处理方式</label>
+      <select id="treatment-{{ appeal.pk }}" class="form-select mb-2" name="treatment" disabled>
+        <option value="">请选择处理方式</option>
+        {% for value,label in treatments %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+      </select>
+      <div data-adjust-deadline hidden>
+        <label class="form-label" for="appeal-deadline-{{ appeal.pk }}">新重交截止时间（北京时间）</label>
+        <input id="appeal-deadline-{{ appeal.pk }}" class="form-control mb-2" name="deadline" type="datetime-local" disabled>
+      </div>
+    </div>
+    <label class="form-label" for="reply-{{ appeal.pk }}">复核说明</label>
+    <textarea id="reply-{{ appeal.pk }}" class="form-control mb-2" name="reply" required maxlength="2000" rows="3"
+      placeholder="说明核对了什么、为何这样处理，以及学生接下来该做什么。"></textarea>
+    <button class="btn btn-primary" name="action" value="reply">发布申诉结论</button>
+  </form>
+  {% endif %}
+</div>
+{% empty %}<p class="text-muted">暂无申诉</p>{% endfor %}
+{% endif %}
+{% endwith %}
+</div></section></div>
+{% endfor %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll('[data-review-treatment]').forEach(function (select) {
+  var field = select.form.querySelector('[data-resubmit-deadline]');
+  var deadline = field.querySelector('input');
+  function updateDeadline() {
+    var resubmit = select.value === 'resubmit';
+    field.hidden = !resubmit;
+    deadline.disabled = !resubmit;
+    deadline.required = resubmit;
+    if (!resubmit) deadline.value = '';
+  }
+  select.addEventListener('change', updateDeadline);
+  updateDeadline();
+});
+document.querySelectorAll('[data-appeal-reply]').forEach(function (form) {
+  var outcome = form.elements.outcome;
+  var treatment = form.elements.treatment;
+  var deadline = form.elements.deadline;
+  function updateFields() {
+    var adjusting = outcome.value === 'adjust';
+    var resubmit = adjusting && treatment.value === 'resubmit';
+    form.querySelector('[data-adjust-treatment]').hidden = !adjusting;
+    form.querySelector('[data-adjust-deadline]').hidden = !resubmit;
+    treatment.disabled = !adjusting;
+    treatment.required = adjusting;
+    deadline.disabled = !resubmit;
+    deadline.required = resubmit;
+    if (!adjusting) treatment.value = '';
+    if (!resubmit) deadline.value = '';
+  }
+  outcome.addEventListener('change', updateFields);
+  treatment.addEventListener('change', updateFields);
+  updateFields();
+});
+</script>
+{% endblock %}

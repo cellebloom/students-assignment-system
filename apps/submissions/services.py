@@ -16,7 +16,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import F, Max, Prefetch
+from django.db.models import Case, Exists, F, IntegerField, Max, OuterRef, Prefetch, Q, Subquery, Value, When
 from django.utils import timezone
 
 from apps.accounts.services import get_display_name
@@ -57,6 +57,28 @@ def get_my_submission(user, assignment: Assignment):
 def list_submissions(user, assignment: Assignment):
     """List submitted work for its course teacher, including former course members."""
     ensure_course_teacher(user, assignment.course)
+    from apps.grading.models import Appeal, Grade
+    from apps.plagiarism.models import PlagiarismTask, ReviewAppeal, ReviewDecision, SimilarityResult
+
+    from apps.plagiarism.review import resubmission_decisions
+
+    resubmissions = resubmission_decisions().filter(version__submission_id=OuterRef("pk"))
+    awaiting_resubmission = resubmissions.filter(version__version_no=OuterRef("latest_version_no"))
+    earlier_resubmission = resubmissions.filter(
+        version__version_no__lt=OuterRef("latest_version_no")
+    ).order_by("-version__version_no")
+    grade = Grade.objects.filter(version__submission_id=OuterRef("pk"), version__version_no=OuterRef("latest_version_no"))
+    decisions = ReviewDecision.objects.filter(version__submission_id=OuterRef("pk"), version__version_no=OuterRef("latest_version_no"))
+    high_pairs = SimilarityResult.objects.filter(
+        task=PlagiarismTask.objects.filter(assignment=assignment, status="completed").order_by("-id").values("pk")[:1],
+        score__gte=F("task__threshold"),
+    ).annotate(
+        left_reviewed=Exists(ReviewDecision.objects.filter(result_id=OuterRef("pk"), version_id=OuterRef("left__version_id"), status__in=["confirmed", "dismissed"])),
+        right_reviewed=Exists(ReviewDecision.objects.filter(result_id=OuterRef("pk"), version_id=OuterRef("right__version_id"), status__in=["confirmed", "dismissed"])),
+    ).filter(
+        Q(left__version__submission_id=OuterRef("pk"), left__version__version_no=OuterRef("latest_version_no"), left_reviewed=False) |
+        Q(right__version__submission_id=OuterRef("pk"), right__version__version_no=OuterRef("latest_version_no"), right_reviewed=False)
+    )
     return (
         Submission.objects.filter(assignment=assignment, latest_version_no__isnull=False)
         .select_related("student", "student__profile")
@@ -67,7 +89,26 @@ def list_submissions(user, assignment: Assignment):
                 to_attr="listed_latest_versions",
             )
         )
-        .order_by("student__username", "pk")
+        .annotate(
+            requires_resubmission=Exists(awaiting_resubmission),
+            resubmit_due_at=Subquery(awaiting_resubmission.values("resubmit_deadline")[:1]),
+            resubmitted_from=Subquery(earlier_resubmission.values("version__version_no")[:1]),
+            grade_status=Subquery(grade.values("status")[:1]),
+            grade_score=Subquery(grade.values("score")[:1]),
+            confirmed_review=Exists(decisions.filter(status="confirmed")),
+            dismissed_review=Exists(decisions.filter(status="dismissed")),
+            flagged_review=Exists(high_pairs),
+            pending_grade_appeal=Exists(Appeal.objects.filter(grade__version__submission_id=OuterRef("pk"), resolved_at__isnull=True)),
+            pending_review_appeal=Exists(ReviewAppeal.objects.filter(decision__version__submission_id=OuterRef("pk"), resolved_at__isnull=True)),
+        ).annotate(
+            grading_order=Case(
+                When(Q(pending_grade_appeal=True) | Q(pending_review_appeal=True) | Q(flagged_review=True), then=Value(0)),
+                When(requires_resubmission=True, then=Value(2)),
+                When(grade_status="draft", then=Value(3)),
+                When(grade_status="published", then=Value(4)),
+                default=Value(1), output_field=IntegerField(),
+            )
+        ).order_by("grading_order", "student__username", "pk")
     )
 
 
@@ -111,7 +152,8 @@ def ensure_can_submit(user, assignment: Assignment) -> None:
     ensure_course_access(user, assignment.course)
     if is_course_teacher(user, assignment.course):
         raise PermissionError("教师账号不能提交作业")
-    if assignment.status != AssignmentStatus.PUBLISHED:
+    from apps.plagiarism.review import resubmit_deadline
+    if assignment.status != AssignmentStatus.PUBLISHED and (assignment.status != AssignmentStatus.CLOSED or not resubmit_deadline(user, assignment)):
         raise BusinessError("作业当前状态不允许提交", ErrorCode.ASSIGNMENT_CLOSED, fields={"status": [assignment.status]})
     if not is_recipient(user, assignment):
         raise BusinessError("当前账号不在该作业的应交名单内", ErrorCode.NOT_ENROLLED)
@@ -230,8 +272,10 @@ def submit_version(*, user, assignment: Assignment, uploaded_file, request=None)
     validate_mime(extension, getattr(uploaded_file, "content_type", None))
     validate_size(assignment, uploaded_file)
 
+    from apps.plagiarism.review import resubmit_deadline
+
     is_late, late_allowed = determine_lateness(assignment)
-    if not late_allowed:
+    if not late_allowed and not resubmit_deadline(user, assignment):
         raise BusinessError("作业已截止，当前规则不允许补交", ErrorCode.ASSIGNMENT_CLOSED, fields={"deadline": ["已截止"]})
 
     stored = store_upload(uploaded_file, assignment, user.pk, extension)
@@ -242,8 +286,14 @@ def submit_version(*, user, assignment: Assignment, uploaded_file, request=None)
             submission, _ = Submission.objects.select_for_update().get_or_create(
                 assignment=assignment, student=user
             )
-            if not assignment.allow_resubmit and submission.latest_version_no is not None:
+            special_deadline = resubmit_deadline(user, assignment)
+            is_late, late_allowed = determine_lateness(assignment)
+            if (not late_allowed or assignment.status != AssignmentStatus.PUBLISHED) and not special_deadline:
+                raise BusinessError("作业已截止或关闭，当前规则不允许提交", ErrorCode.ASSIGNMENT_CLOSED)
+            if not assignment.allow_resubmit and submission.latest_version_no is not None and not special_deadline:
                 raise BusinessError("该作业不允许重交", ErrorCode.RESUBMIT_NOT_ALLOWED)
+            if special_deadline:
+                is_late = False
 
             last_no = submission.versions.aggregate(Max("version_no"))["version_no__max"] or 0
             version_no = last_no + 1
@@ -374,4 +424,20 @@ def serialize_teacher_submission(submission: Submission) -> dict:
     data = serialize_submission(submission)
     data["student_username"] = submission.student.get_username()
     data["student_name"] = get_display_name(submission.student)
+    data["grade_status"] = getattr(submission, "grade_status", None)
+    data["grade_score"] = str(submission.grade_score) if getattr(submission, "grade_score", None) is not None else None
+    data["review_status"] = (
+        "confirmed" if getattr(submission, "confirmed_review", False)
+        else "pending" if getattr(submission, "flagged_review", False)
+        else "dismissed" if getattr(submission, "dismissed_review", False) else ""
+    )
+    deadline = getattr(submission, "resubmit_due_at", None)
+    data["resubmit_deadline"] = deadline.isoformat() if deadline else None
+    data["resubmitted_from"] = getattr(submission, "resubmitted_from", None)
+    data["resubmission_status"] = ""
+    if getattr(submission, "requires_resubmission", False):
+        data["resubmission_status"] = "overdue" if deadline and deadline < timezone.now() else "waiting"
+    elif data["resubmitted_from"] is not None:
+        data["resubmission_status"] = "received"
+    data["pending_appeal"] = bool(getattr(submission, "pending_grade_appeal", False) or getattr(submission, "pending_review_appeal", False))
     return data

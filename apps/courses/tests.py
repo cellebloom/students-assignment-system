@@ -165,8 +165,9 @@ class CourseListPageTests(TestCase):
         self.assertNotIn('id="btn-new-course"', body)
         self.assertNotIn('id="course-modal"', body)
 
-    def test_empty_state_points_teacher_to_the_button(self):
+    def test_empty_course_list_shows_create_button(self):
         self.client.force_login(self.teacher)
         body = self.client.get("/courses/").content.decode("utf-8")
-        self.assertIn("点击右上角", body)
+        self.assertIn("暂无课程", body)
+        self.assertIn('id="btn-new-course"', body)
         self.assertNotIn("后台创建课程", body)

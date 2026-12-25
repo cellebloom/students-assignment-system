@@ -88,6 +88,7 @@ def create_assignment(*, actor, course: Course, payload: dict) -> Assignment:
         description=payload.get("description", ""),
         deadline=deadline,
         allow_resubmit=bool(payload.get("allow_resubmit", True)),
+        exact_match_treatment=payload.get("exact_match_treatment", ""),
         late_policy=payload.get("late_policy") or LatePolicy.MARK_LATE,
         allowed_extensions=normalize_extensions(payload.get("allowed_extensions")),
         max_file_size_mb=max_size,
@@ -146,6 +147,9 @@ def _update_assignment(*, actor, assignment: Assignment, payload: dict) -> Assig
         if "allow_resubmit" in payload:
             assignment.allow_resubmit = bool(payload["allow_resubmit"])
             changed["allow_resubmit"] = assignment.allow_resubmit
+        if "exact_match_treatment" in payload:
+            assignment.exact_match_treatment = payload["exact_match_treatment"]
+            changed["exact_match_treatment"] = assignment.exact_match_treatment
         if "late_policy" in payload:
             policy = payload["late_policy"]
             if policy not in LatePolicy.values:
@@ -175,17 +179,18 @@ def _update_assignment(*, actor, assignment: Assignment, payload: dict) -> Assig
     return assignment
 
 
-def publish_assignment(*, actor, assignment: Assignment) -> dict:
+def publish_assignment(*, actor, assignment: Assignment, exact_match_treatment: str | None = None) -> dict:
     """Publish a draft and freeze the recipient snapshot (05 §4.2, AI-08)."""
     ensure_course_teacher(actor, assignment.course)
-    if assignment.status != AssignmentStatus.DRAFT:
-        raise BusinessError(
-            "只有草稿状态的作业可以发布", ErrorCode.INVALID_ASSIGNMENT_STATE, fields={"status": [assignment.status]}
-        )
-    if assignment.deadline <= timezone.now():
-        raise BusinessError("截止时间已过，无法发布", ErrorCode.INVALID_DEADLINE, fields={"deadline": ["必须晚于发布时间"]})
 
     with transaction.atomic():
+        assignment = Assignment.objects.select_for_update().get(pk=assignment.pk)
+        if assignment.status != AssignmentStatus.DRAFT:
+            raise BusinessError(
+                "只有草稿状态的作业可以发布", ErrorCode.INVALID_ASSIGNMENT_STATE, fields={"status": [assignment.status]}
+            )
+        if assignment.deadline <= timezone.now():
+            raise BusinessError("截止时间已过，无法发布", ErrorCode.INVALID_DEADLINE, fields={"deadline": ["必须晚于发布时间"]})
         student_ids = [member.user_id for member in active_students(assignment.course)]
         AssignmentRecipient.objects.bulk_create(
             [
@@ -195,13 +200,15 @@ def publish_assignment(*, actor, assignment: Assignment) -> dict:
             ignore_conflicts=True,
         )
         assignment.status = AssignmentStatus.PUBLISHED
-        assignment.save(update_fields=["status", "updated_at"])
+        if exact_match_treatment is not None:
+            assignment.exact_match_treatment = exact_match_treatment
+        assignment.save(update_fields=["status", "exact_match_treatment", "updated_at"])
         log_operation(
             actor,
             action="assignment.publish",
             target_type="assignment",
             target_id=assignment.pk,
-            detail={"recipient_count": len(student_ids)},
+            detail={"recipient_count": len(student_ids), "exact_match_treatment": assignment.exact_match_treatment},
         )
     return {
         "assignment_id": assignment.pk,
@@ -234,6 +241,7 @@ def serialize_assignment(assignment: Assignment, *, include_requirements: bool =
         "deadline": assignment.deadline.isoformat() if assignment.deadline else None,
         "status": assignment.status,
         "allow_resubmit": assignment.allow_resubmit,
+        "exact_match_treatment": assignment.exact_match_treatment,
         "late_policy": assignment.late_policy,
         "allowed_extensions": assignment.extensions,
         "max_file_size_mb": assignment.max_file_size_mb,

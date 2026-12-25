@@ -23,6 +23,14 @@ class LatePolicy(models.TextChoices):
     ALLOW = "allow", "允许提交"
 
 
+class ExactMatchTreatment(models.TextChoices):
+    ZERO = "zero", "作业记零分"
+    RESUBMIT = "resubmit", "要求重新提交"
+
+
+EXACT_MATCH_RESUBMISSION_DAYS = 7
+
+
 class RecipientStatus(models.TextChoices):
     REQUIRED = "required", "应交"
     EXEMPT = "exempt", "免交"
@@ -46,6 +54,9 @@ class Assignment(models.Model):
     attachment_size = models.PositiveIntegerField("附件大小（字节）", default=0)
     deadline = models.DateTimeField("截止时间", db_index=True)
     allow_resubmit = models.BooleanField("是否允许重交", default=True)
+    exact_match_treatment = models.CharField(
+        "全文相同自动处理", max_length=12, choices=ExactMatchTreatment.choices, blank=True, default=""
+    )
     late_policy = models.CharField(
         "迟交规则", max_length=20, choices=LatePolicy.choices, default=LatePolicy.MARK_LATE
     )

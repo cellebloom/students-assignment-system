@@ -4,6 +4,7 @@ html{scroll-behavior:smooth;scroll-padding-top:100px}
 body{background:#f5f6fb;color:var(--ink);font:14px/1.7 Inter,'Microsoft YaHei','PingFang SC',system-ui,sans-serif}
 a{color:var(--blue);text-decoration:none}
 a:hover{color:#304ac3}
+.course-summary-top h3 a,a.assignment-title{color:inherit}
 a:focus-visible,button:focus-visible{outline:3px solid #aab9ff;outline-offset:3px}
 .shell{width:calc(100% - 80px);max-width:1320px;margin:auto}
 .site-header{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:100}

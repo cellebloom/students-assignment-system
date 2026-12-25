@@ -7,12 +7,15 @@
     <h1>相似片段对比</h1>
     <p>{{ assignment.course.name }} · {{ assignment.title }}{% if documents %} · 相似度 {{ score_percent|floatformat:2 }}%{% endif %}</p>
   </div>
+  <div class="d-flex gap-2">
+  {% if result_id %}<a class="btn btn-outline-danger" href="{% url 'plagiarism-review' result_id %}">人工复核 / 判为抄袭</a>{% endif %}
   <a class="btn btn-outline-primary" href="{% url 'plagiarism-page' assignment.pk %}?task={{ task_id }}">返回作业查重</a>
+  </div>
 </div>
 {% if message %}
 <p class="alert alert-warning" role="status">{{ message }}</p>
 {% else %}
-<p class="comparison-note">{% if has_matches %}<mark class="similarity-mark">黄色</mark> 标出检测到的相似片段，供教师复核。{% else %}未找到足够长的连续相似片段，可对照下方全文复核。{% endif %}</p>
+{% if not has_matches %}<p class="comparison-note">未找到足够长的连续相似片段。</p>{% endif %}
 <div class="comparison-grid">
   {% for document in documents %}
   <section class="panel comparison-document" aria-labelledby="comparison-student-{{ forloop.counter }}">

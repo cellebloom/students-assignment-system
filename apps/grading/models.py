@@ -16,6 +16,7 @@ class Grade(models.Model):
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
     published_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
+    automatic_zero = models.JSONField(null=True, blank=True)
 
     class Meta:
         db_table = "grade"
