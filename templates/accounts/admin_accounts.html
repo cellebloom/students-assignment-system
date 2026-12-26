@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}账号管理 · 作业管理系统{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>账号管理</h1><small class="text-muted">管理员可创建账号、调整角色与停用账号；停用不会删除历史数据。</small></div>
+  <button class="btn btn-primary" id="btn-new-account" type="button">新建账号</button>
+</div>
+<div id="account-alert" class="alert d-none" role="alert"></div>
+<section class="panel">
+  <div class="panel-heading">
+    <span class="count-label" id="account-count">加载中…</span>
+    <form id="account-filter" class="search-form">
+      <input class="form-control" type="search" id="filter-search" placeholder="按账号搜索" aria-label="按账号搜索">
+      <select class="form-select" id="filter-role" aria-label="按角色筛选" style="max-width:130px">
+        <option value="">全部角色</option>
+        {% for value, label in role_options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-primary" type="submit">筛选</button>
+    </form>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle">
+      <thead><tr><th>账号</th><th>姓名</th><th>角色</th><th>启用状态</th><th>创建时间</th><th></th></tr></thead>
+      <tbody id="account-rows"><tr><td colspan="6" class="text-muted p-3">加载中…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="list-pagination">
+    <span id="account-page-info" aria-live="polite"></span>
+    <div>
+      <button type="button" id="account-prev" class="btn btn-sm btn-outline-secondary" disabled>上一页</button>
+      <button type="button" id="account-next" class="btn btn-sm btn-outline-secondary" disabled>下一页</button>
+    </div>
+  </div>
+</section>
+
+<div class="modal fade" id="account-modal" tabindex="-1" aria-labelledby="account-modal-title">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title" id="account-modal-title">新建账号</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>
+      <div class="modal-body">
+        <div id="account-form-error" class="alert alert-danger d-none" role="alert"></div>
+        <div class="mb-2"><label class="form-label" for="new-account-username">账号</label><input class="form-control" id="new-account-username" maxlength="150" autocomplete="off" required></div>
+        <div class="mb-2"><label class="form-label" for="new-account-name">姓名</label><input class="form-control" id="new-account-name" maxlength="60" autocomplete="off"></div>
+        <div class="mb-2"><label class="form-label" for="new-account-password">初始密码（至少 8 位）</label><input class="form-control" id="new-account-password" type="password" maxlength="128" autocomplete="new-password" required></div>
+        <div class="mb-2"><label class="form-label" for="new-account-role">角色</label>
+          <select class="form-select" id="new-account-role">
+            {% for value, label in role_options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal" type="button">取消</button>
+        <button class="btn btn-primary" id="btn-save-account" type="button">创建账号</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+window.CURRENT_USER_ID = {{ user.id }};
+window.ROLE_LABELS = { {% for value, label in role_options %}"{{ value }}": "{{ label }}"{% if not forloop.last %}, {% endif %}{% endfor %} };
+</script>
+<script src="{% static 'js/admin_accounts.js' %}?v=batch2-1"></script>
+{% endblock %}

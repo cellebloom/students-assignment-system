@@ -33,8 +33,8 @@
     {% if is_teacher %}
     <form id="member-form" class="row g-2 align-items-end">
       <div class="col-auto">
-        <label class="form-label" for="member-user-id">账号ID</label>
-        <input class="form-control" id="member-user-id" type="number" min="1" required>
+        <label class="form-label" for="member-username">账号</label>
+        <input class="form-control" id="member-username" type="text" maxlength="150" autocomplete="off" required>
       </div>
       <div class="col-auto">
         <label class="form-label" for="member-role">成员角色</label>

@@ -72,7 +72,7 @@ def list_submissions(user, assignment: Assignment):
     high_pairs = SimilarityResult.objects.filter(
         task=PlagiarismTask.objects.filter(assignment=assignment, status="completed").order_by("-id").values("pk")[:1],
         score__gte=F("task__threshold"),
-    ).annotate(
+    ).exclude(left__scope="history").exclude(right__scope="history").annotate(
         left_reviewed=Exists(ReviewDecision.objects.filter(result_id=OuterRef("pk"), version_id=OuterRef("left__version_id"), status__in=["confirmed", "dismissed"])),
         right_reviewed=Exists(ReviewDecision.objects.filter(result_id=OuterRef("pk"), version_id=OuterRef("right__version_id"), status__in=["confirmed", "dismissed"])),
     ).filter(
@@ -157,6 +157,36 @@ def ensure_can_submit(user, assignment: Assignment) -> None:
         raise BusinessError("作业当前状态不允许提交", ErrorCode.ASSIGNMENT_CLOSED, fields={"status": [assignment.status]})
     if not is_recipient(user, assignment):
         raise BusinessError("当前账号不在该作业的应交名单内", ErrorCode.NOT_ENROLLED)
+
+
+def submission_block_reason(user, assignment: Assignment) -> str | None:
+    """Return why `user` cannot upload to `assignment` now, or None when allowed.
+
+    Display-only helper for FR05 step 1: it mirrors the checks enforced by
+    ``ensure_can_submit`` and ``submit_version``; the backend remains the only
+    enforcement point and no rule is changed here.
+    """
+    from apps.plagiarism.review import resubmit_deadline
+
+    if is_course_teacher(user, assignment.course):
+        return "教师账号不能提交作业"
+    special_deadline = resubmit_deadline(user, assignment)
+    if assignment.status != AssignmentStatus.PUBLISHED:
+        if assignment.status == AssignmentStatus.CLOSED and special_deadline:
+            pass
+        elif assignment.status == AssignmentStatus.CLOSED:
+            return "作业已关闭，不再接收提交"
+        else:
+            return "作业当前状态不允许提交"
+    if not is_recipient(user, assignment):
+        return "当前账号不在该作业的应交名单内"
+    _, late_allowed = determine_lateness(assignment)
+    if not late_allowed and not special_deadline:
+        return "作业已截止，当前规则不允许补交"
+    submission = get_my_submission(user, assignment)
+    if not assignment.allow_resubmit and submission and submission.latest_version_no is not None and not special_deadline:
+        return "该作业不允许重交"
+    return None
 
 
 def validate_extension(assignment: Assignment, filename: str) -> str:

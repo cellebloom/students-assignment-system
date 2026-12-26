@@ -16,5 +16,11 @@
 |D09-12|课程详情页访问不存在的课程ID返回500（`NotFoundError` 未在页面层转换）|页面视图捕获 `NotFoundError` 转 `Http404`，与 assignments 页面一致|已修复；`/courses/999999/` 真实HTTP返回404|
 |D09-13|课程代码唯一性区分大小写：`CS-2026-01` 与 `cs-2026-01` 可同时存在，易造成混淆|未修复，仅登记。改为大小写不敏感需数据迁移与既有数据核查|未关闭；`test_code_uniqueness_is_case_sensitive` 固化当前行为，改动后需同步反转|
 |D09-14|随包 `.venv` 从另一台机器拷贝而来，`pyvenv.cfg` 与各 `.exe` 启动器硬编码 `C:\Users\Lee Hui Yen\...`，导致激活报 `No Python at ...`、`pip` 报 `Fatal error in launcher`，接手者无法按文档启动|`pyvenv.cfg` 的 `home`/`executable`/`command` 改为本机 Python 3.11.9；用 vendored distlib 离线重建 `pip.exe`/`django-admin.exe`/`coverage.exe`/`sqlformat.exe`/`f2py.exe` 启动器；原文件备份为 `.venv\pyvenv.cfg.bak`|已修复；13个依赖版本与 requirements.txt 逐项比对全部一致无需重装，`manage.py check`/`test` 112项/`smoke` 54项/`page` 27项在 venv 下全绿，`runserver` 真实HTTP 200|
+|D09-15|后端 `update_assignment` 允许对已发布/已关闭作业执行 PATCH（仅拦截 `archived`），而 SRS FR04 步骤 3 只写「教师可反复修改草稿」；前端 Batch 1 已按 SRS 只在草稿状态显示编辑入口|按 2026-12-25 决策 D1 保留后端现状、不修改行为；前端编辑入口仅草稿可见|**已知偏差，未关闭**；登记为后续单独处理事项，修改前需评估已发布作业被改动的业务影响|
+|D09-16|`is_course_teacher()` 对 `admin` 返回 True（`courses/services.py`），管理员因此可进入教学页面（查重、批改等），与 SRS 角色矩阵「管理员不参与教学业务」不一致|按 2026-12-25 决策 D2 延后至独立批次；本批次不修改 `is_course_teacher()` 及任何管理员权限判断|**已知偏差，未关闭**；后续修改需检查全部调用位置、相关 API、页面权限与现有测试|
+|D09-17|FR02 仅有 API、无管理员页面（SRS 要求「进入账号管理页面」）；页面缺失导致管理员只能调接口|新增管理员端 `/accounts/` 账号管理页（分页/按账号搜索/按角色筛选/新建/调角色/停用/启用），仅管理员可见可访问，非管理员 403，接口仍由 `IsAdminRole` 守护；导航仅对管理员显示入口|已修复；新增 15 项测试（页面权限、列表筛选、新建、重名、非法角色、调角色、停用、不能停用自己、停用后登录 403）+ 真实 HTTP 验证通过|
+|D09-18|停用账号登录返回 401 `INVALID_CREDENTIALS` 而非 SRS FR01 要求的「账号已停用，请联系管理员」|`LoginView` 在 `authenticate` 返回 None 后补充检测「账号存在、密码正确、is_active=False」，返回 403 `ACCOUNT_DISABLED`|已修复；新增测试 `test_disabled_account_cannot_login` 通过|
+|D09-19|NFR08 要求「执行操作后可在日志中检索到对应记录」，但缺少日志检索页面（仅 Django admin 数据库可查）|新增管理员只读 `/audit-logs/` 页面：分页、按关键词/动作/日期筛选，仅管理员可访问（非管理员 403），复用既有 `operation_log` 表，无 schema 变更|已修复；新增 6 项测试 + 真实 HTTP 验证通过|
+|D09-20|个人中心只能改密码，无法修改显示名称|新增 `POST /profile/display-name/`（仅本人）与表单，仅改 `user_profile.display_name`，含空值校验|已修复（可用性改进 C，无业务规则变化）；新增 3 项测试 + 真实 HTTP 验证通过|
 
 “已修复”仅对应所列证据，不表示所有场景均已验证。D09-06应优先于公开部署；D09-07不会自动消失，必须保留跟踪。

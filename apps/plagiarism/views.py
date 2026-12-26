@@ -92,3 +92,49 @@ def comparison_page(request, result_id):
         "documents": documents,
         "has_matches": bool(matches),
     })
+
+
+@login_required(login_url="login")
+@never_cache
+def web_compare_page(request, assignment_id):
+    """Web comparison page: pick a submission, search its sentences online."""
+    assignment = get_object_or_404(Assignment.objects.select_related("course"), pk=assignment_id)
+    try:
+        ensure_course_teacher(request.user, assignment.course)
+    except PermissionError as exc:
+        raise PermissionDenied from exc
+
+    from .models import WebCompareTask
+
+    versions = list(
+        SubmissionVersion.objects.filter(
+            submission__assignment=assignment, is_valid=True,
+            version_no=F("submission__latest_version_no"),
+        )
+        .select_related("submission__student__profile")
+        .order_by("submission__student__username", "id")
+    )
+    history = list(WebCompareTask.objects.filter(assignment=assignment).order_by("-id")[:20])
+    task_id = request.GET.get("task")
+    selected = None
+    if task_id:
+        if not task_id.isascii() or not task_id.isdigit() or len(task_id) > 18:
+            raise Http404("网上比对任务不存在")
+        selected = get_object_or_404(WebCompareTask.objects.filter(assignment=assignment), pk=int(task_id))
+
+    students = []
+    for version in versions:
+        profile = getattr(version.submission.student, "profile", None)
+        name = (profile.display_name if profile and profile.display_name else version.submission.student.username)
+        students.append({
+            "version_id": version.pk,
+            "name": name,
+            "username": version.submission.student.username,
+            "filename": version.original_name,
+        })
+    return render(request, "plagiarism/web_compare.html", {
+        "assignment": assignment,
+        "students": students,
+        "history": history,
+        "selected": selected,
+    })

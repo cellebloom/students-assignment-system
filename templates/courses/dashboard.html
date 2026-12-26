@@ -14,6 +14,11 @@
   {% if is_teacher %}
   <section class="panel mb-4">
     <div class="panel-heading"><h2>教学工具</h2></div>
+    <div class="metric-grid" style="padding:0 24px 24px;margin:0">
+      <div class="metric-card"><div class="metric-label">待批改（草稿成绩）</div><strong>{{ teacher_pending_grade_count }}</strong></div>
+      <div class="metric-card"><div class="metric-label">待处理成绩申诉</div><strong>{{ teacher_pending_appeal_count }}</strong></div>
+      <div class="metric-card"><div class="metric-label">待处理查重申诉</div><strong>{{ teacher_pending_review_appeal_count }}</strong></div>
+    </div>
     <div class="entry-grid teacher-entry-grid">
       <a href="{% url 'course-list' %}" class="entry-card"><span class="entry-icon">▤</span><h3>课程管理</h3><span class="entry-arrow">↗</span></a>
       <a href="{% url 'assignment-list' %}" class="entry-card"><span class="entry-icon violet">▧</span><h3>作业管理</h3><p>发布作业、查看提交与查重</p><span class="entry-arrow">↗</span></a>
@@ -58,6 +63,16 @@
     </section>
   </div>
   {% else %}
+  <div class="student-work-grid">
+    <section class="panel">
+      <div class="panel-heading"><h2>成绩汇总</h2></div>
+      <div class="metric-grid" style="margin:0;padding:0 24px 24px;grid-template-columns:repeat(3,1fr)">
+        <div class="metric-card"><div class="metric-label">已发布成绩的作业</div><strong>{{ student_published_grade_count }}</strong></div>
+        <div class="metric-card"><div class="metric-label">已提交待公布成绩</div><strong>{{ student_awaiting_grade_count }}</strong></div>
+        <div class="metric-card"><div class="metric-label">待完成作业</div><strong>{{ pending_count }}</strong></div>
+      </div>
+    </section>
+  </div>
   <div class="student-work-grid">
     <section class="panel pending-panel">
       <div class="panel-heading">

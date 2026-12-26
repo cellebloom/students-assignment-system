@@ -61,8 +61,12 @@ class CourseMemberCollectionView(APIView):
         ensure_course_teacher(request.user, course)
         serializer = MemberCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
         try:
-            user = User.objects.get(pk=serializer.validated_data["user_id"])
+            if data.get("user_id") is not None:
+                user = User.objects.get(pk=data["user_id"])
+            else:
+                user = User.objects.get(username=data["username"])
         except User.DoesNotExist as exc:
             raise NotFoundError("待添加的账号不存在") from exc
         member = add_member(

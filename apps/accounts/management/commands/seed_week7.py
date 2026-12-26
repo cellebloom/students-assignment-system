@@ -42,8 +42,8 @@ class Command(BaseCommand):
 
         teacher = users["teacher01"]
         course, course_created = Course.objects.get_or_create(
-            code="CS-2026-01",
-            defaults={"name": "软件工程实践", "semester": "2026秋", "teacher": teacher},
+            code="CS-2026-01", semester="2026秋",
+            defaults={"name": "软件工程实践", "teacher": teacher},
         )
         if course_created:
             created.append(f"course:{course.code}")

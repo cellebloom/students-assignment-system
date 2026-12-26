@@ -8,8 +8,8 @@ from django.views.generic import TemplateView
 from apps.accounts.services import get_display_name, get_role
 from apps.assignments.models import Assignment, AssignmentRecipient, RecipientStatus
 from apps.submissions.models import Submission
-from apps.grading.models import Grade
-from apps.plagiarism.models import ReviewDecision
+from apps.grading.models import Appeal, Grade
+from apps.plagiarism.models import ReviewAppeal, ReviewDecision
 
 from .models import CourseMember, MemberRole, MemberStatus
 from .services import list_courses_for
@@ -39,7 +39,7 @@ def overview_data(user):
         ).values_list("version__submission__assignment_id", flat=True))
         pending = assignments.filter(pk__in=resubmit_ids) | pending
     return {"is_teacher": teacher, "overview_courses": courses, "overview_assignments": assignments,
-            "overview_submissions": submissions, "pending_assignments": pending,
+            "overview_submissions": submissions, "pending_assignments": pending, "user": user,
             "submitted_ids": submitted_ids, "published_ids": published_ids, "resubmit_ids": resubmit_ids,
             "display_name": get_display_name(user)}
 
@@ -48,20 +48,39 @@ def decorate_assignments(items, data):
     for item in items:
         if data["is_teacher"]:
             item.overview_status = item.get_status_display()
+            item.overview_key = item.status
             item.overview_tone = "green" if item.status == "published" else "muted"
         elif item.pk in data["resubmit_ids"]:
-            item.overview_status, item.overview_tone = "需要重新提交", "amber"
+            item.overview_status, item.overview_key, item.overview_tone = "需要重新提交", "resubmit", "amber"
         elif item.pk in data["published_ids"]:
-            item.overview_status, item.overview_tone = "成绩已发布", "green"
+            item.overview_status, item.overview_key, item.overview_tone = "成绩已发布", "graded", "green"
         elif item.pk in data["submitted_ids"]:
-            item.overview_status, item.overview_tone = "已提交", "green"
+            item.overview_status, item.overview_key, item.overview_tone = "已提交", "submitted", "green"
         elif item.status == "closed":
-            item.overview_status, item.overview_tone = "已关闭", "muted"
+            item.overview_status, item.overview_key, item.overview_tone = "已关闭", "closed", "muted"
         elif item.deadline < timezone.now():
-            item.overview_status, item.overview_tone = "已截止 · 未提交", "amber"
+            item.overview_status, item.overview_key, item.overview_tone = "已截止 · 未提交", "overdue", "amber"
         else:
-            item.overview_status, item.overview_tone = "待提交", "blue"
+            item.overview_status, item.overview_key, item.overview_tone = "待提交", "pending", "blue"
     return items
+
+
+STATUS_OPTIONS_TEACHER = [
+    ("", "全部状态"),
+    ("draft", "草稿"),
+    ("published", "已发布"),
+    ("closed", "已关闭"),
+]
+STATUS_OPTIONS_STUDENT = [
+    ("", "全部状态"),
+    ("pending", "待提交"),
+    ("submitted", "已提交"),
+    ("graded", "成绩已发布"),
+    ("resubmit", "需要重新提交"),
+    ("overdue", "已截止 · 未提交"),
+    ("closed", "已关闭"),
+]
+OVERDUE_KEYS = {"overdue"}
 
 
 class DashboardView(LoginRequiredMixin, TemplateView):
@@ -90,14 +109,27 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             .select_related("assignment", "assignment__course")
             .order_by("-latest_submitted_at")[:6]
         )
+        grade_count = len(data["published_ids"])
+        awaiting_grade_count = len(data["submitted_ids"] - data["published_ids"] - data["resubmit_ids"])
         return {
             "pending_count": pending.count(),
             "student_pending_assignments": decorate_assignments(list(pending[:8]), data),
             "student_recent_submissions": recent_submissions,
+            "student_published_grade_count": grade_count,
+            "student_awaiting_grade_count": awaiting_grade_count,
         }
 
     @staticmethod
     def _teacher_context(data):
+        pending_appeal_count = Appeal.objects.filter(
+            grade__version__submission__assignment__in=data["overview_assignments"], resolved_at__isnull=True,
+        ).count()
+        pending_review_appeal_count = ReviewAppeal.objects.filter(
+            decision__version__submission__assignment__in=data["overview_assignments"], resolved_at__isnull=True,
+        ).count()
+        pending_grade_count = Grade.objects.filter(
+            version__submission__assignment__in=data["overview_assignments"], status=Grade.Status.DRAFT,
+        ).count()
         summaries = []
         for course in data["overview_courses"]:
             course_assignments = list(Assignment.objects.filter(
@@ -145,6 +177,9 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         return {
             "teacher_course_summaries": summaries,
             "teacher_recent_submissions": recent_submissions,
+            "teacher_pending_appeal_count": pending_appeal_count,
+            "teacher_pending_review_appeal_count": pending_review_appeal_count,
+            "teacher_pending_grade_count": pending_grade_count,
         }
 
 
@@ -156,11 +191,24 @@ class AssignmentListPageView(LoginRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         data = overview_data(self.request.user)
         context.update(data)
-        queryset = data["overview_assignments"].order_by("-created_at")
+        queryset = data["overview_assignments"].order_by("deadline", "id")
         query = self.request.GET.get("q", "").strip()[:200]
         if query:
             queryset = queryset.filter(title__icontains=query)
-        page = Paginator(queryset, 20).get_page(self.request.GET.get("page"))
-        decorate_assignments(page.object_list, data)
-        context.update({"assignment_page": page, "search_query": query})
+        items = list(queryset)
+        decorate_assignments(items, data)
+        options = STATUS_OPTIONS_TEACHER if data["is_teacher"] else STATUS_OPTIONS_STUDENT
+        status = self.request.GET.get("status", "").strip()
+        if status not in {key for key, _ in options}:
+            status = ""
+        if status:
+            items = [item for item in items if item.overview_key == status]
+        items.sort(key=lambda item: (0 if item.overview_key in OVERDUE_KEYS else 1, item.deadline, item.pk))
+        page = Paginator(items, 20).get_page(self.request.GET.get("page"))
+        context.update({
+            "assignment_page": page,
+            "search_query": query,
+            "status_filter": status,
+            "status_options": options,
+        })
         return context

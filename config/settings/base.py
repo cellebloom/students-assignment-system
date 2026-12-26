@@ -121,6 +121,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "apps.accounts.context_processors.role_context",
             ],
         },
     },
@@ -166,6 +167,9 @@ SECURE_REFERRER_POLICY = "same-origin"
 MAX_UPLOAD_MB = int(env("MAX_UPLOAD_MB", "10"))
 PLAGIARISM_THRESHOLD = float(env("PLAGIARISM_THRESHOLD", "0.30"))
 STOPWORDS_PATH = str(resolve_path(env("STOPWORDS_PATH", "config/stopwords.txt")))
+# Web-comparison search endpoint; {query} is replaced with the URL-encoded sentence.
+WEB_SEARCH_URL_TEMPLATE = env("WEB_SEARCH_URL_TEMPLATE", "https://www.so.com/s?q={query}")
+WEB_SEARCH_TIMEOUT = int(env("WEB_SEARCH_TIMEOUT", "10"))
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 

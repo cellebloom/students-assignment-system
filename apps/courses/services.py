@@ -35,6 +35,18 @@ def is_course_teacher(user, course: Course) -> bool:
     return course.teacher_id == user.pk or get_role(user) == UserRole.ADMIN
 
 
+def related_courses(course: Course):
+    """Other semesters of the same course (same name or same code).
+
+    The same course is taught again in a later semester. Those rows are
+    separate Course records so historical submissions stay untouched, and a
+    cross-year plagiarism check can find them.
+    """
+    from django.db.models import Q
+
+    return Course.objects.filter(Q(name=course.name) | Q(code=course.code)).exclude(pk=course.pk).order_by("semester", "id")
+
+
 def is_course_member(user, course: Course) -> bool:
     if is_course_teacher(user, course):
         return True
@@ -57,11 +69,14 @@ def create_course(*, actor, code: str, name: str, semester: str) -> Course:
 
     Only teachers create courses; admins manage accounts instead of teaching
     (SRS role matrix), so `teacher` is never taken from the request payload.
+
+    Uniqueness is per (code, semester): the same course is offered again in a
+    later year/semester and must not collide with its historical records.
     """
     if get_role(actor) != UserRole.TEACHER:
         raise PermissionError("仅教师可以创建课程")
-    if Course.objects.filter(code=code).exists():
-        raise BusinessError("课程代码已存在", ErrorCode.VALIDATION_ERROR, fields={"code": ["课程代码必须唯一"]})
+    if Course.objects.filter(code=code, semester=semester).exists():
+        raise BusinessError("该学期已存在相同课程代码", ErrorCode.VALIDATION_ERROR, fields={"code": ["同一学期内课程代码必须唯一"]})
     with transaction.atomic():
         course = Course.objects.create(code=code, name=name, semester=semester, teacher=actor)
         log_operation(actor, action="course.create", target_type="course", target_id=course.pk, detail={"code": code})

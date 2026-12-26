@@ -88,6 +88,10 @@ def decide(actor, result, version_id, action, reason, treatment="", deadline=Non
     pair_versions = {item.version_id: item for item in (result.left, result.right)}
     if version_id not in pair_versions:
         raise BusinessError("提交版本不属于该配对")
+    # A cross-year pair may only judge the current-semester submission; the
+    # previous year's work is historical evidence, not a student of this term.
+    if pair_versions[version_id].scope == "history":
+        raise BusinessError("往年提交为历史证据，只能复核本次作业的提交")
     if automatic:
         submission = Submission.objects.select_for_update().get(pk=pair_versions[version_id].version.submission_id)
     version = SubmissionVersion.objects.select_for_update().get(pk=version_id)

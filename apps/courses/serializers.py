@@ -26,5 +26,13 @@ class CourseCreateSerializer(serializers.Serializer):
 
 
 class MemberCreateSerializer(serializers.Serializer):
-    user_id = serializers.IntegerField(min_value=1)
+    user_id = serializers.IntegerField(min_value=1, required=False)
+    username = serializers.CharField(max_length=150, required=False, allow_blank=False, trim_whitespace=True)
     member_role = serializers.ChoiceField(choices=MemberRole.choices, default=MemberRole.STUDENT)
+
+    def validate(self, attrs):
+        if attrs.get("user_id") is None and not attrs.get("username"):
+            raise serializers.ValidationError("必须提供 user_id 或 username")
+        if attrs.get("user_id") is not None and attrs.get("username"):
+            raise serializers.ValidationError("user_id 与 username 只能提供一个")
+        return attrs

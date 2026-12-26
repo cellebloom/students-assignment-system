@@ -12,10 +12,11 @@ from rest_framework.test import APIClient
 
 from apps.accounts.models import UserProfile, UserRole
 from apps.courses.models import Course, CourseMember, MemberStatus
+from apps.submissions.models import Submission, SubmissionVersion
 from config.api import BusinessError
 
 from .attachments import MAX_ATTACHMENT_SIZE, validate_attachment
-from .models import Assignment, AssignmentStatus
+from .models import Assignment, AssignmentRecipient, AssignmentStatus, LatePolicy
 from .services import create_assignment, update_assignment
 
 
@@ -92,7 +93,6 @@ class AssignmentRequirementsTests(TestCase):
             self.assertIn("attachment;", response["Content-Disposition"])
             self.assertEqual(response["X-Content-Type-Options"], "nosniff")
             self.assertEqual(response["Cache-Control"], "private, no-store")
-            response.close()
 
     def test_multipart_extension_list_and_false_boolean(self):
         assignment, _ = self.create_with_attachment(allowed_extensions=["txt", "pdf"], allow_resubmit="false")
@@ -105,7 +105,11 @@ class AssignmentRequirementsTests(TestCase):
         attachment_url = data["attachment"]["download_url"]
         response = self.client.get(attachment_url)
         self.assertEqual(response.status_code, 200)
-        response.close()
+        # Consume the stream so its FileResponse handle is released; the test
+        # client's streaming wrapper closes it with close_old_connections
+        # disconnected, unlike a bare response.close() (which would tear down
+        # the connection inside TestCase's atomic block on PostgreSQL).
+        b"".join(response.streaming_content)
         self.client.force_authenticate(self.student)
         self.assertEqual(self.client.get(detail).status_code, 404)
         self.assertEqual(self.client.get(attachment_url).status_code, 404)
@@ -132,7 +136,7 @@ class AssignmentRequirementsTests(TestCase):
         assignment.save()
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        response.close()
+        b"".join(response.streaming_content)
 
     def test_invalid_uploads_leave_no_assignment_or_file(self):
         uploads = [
@@ -221,3 +225,133 @@ class AssignmentRequirementsTests(TestCase):
         assignment.refresh_from_db()
         self.assertEqual(assignment.attachment.name, old_name)
         self.assertEqual(len([path for path in self.media.rglob("*") if path.is_file()]), 1)
+
+
+class AssignmentDetailPageActionsTests(TestCase):
+    """Batch 1: draft edit / close UI and student upload state (FR04, FR05)."""
+
+    def setUp(self):
+        self.client = APIClient()
+        users = get_user_model()
+        self.teacher = users.objects.create_user("detail_teacher")
+        UserProfile.objects.create(user=self.teacher, role=UserRole.TEACHER, display_name="任课教师")
+        self.student = users.objects.create_user("detail_student")
+        UserProfile.objects.create(user=self.student, role=UserRole.STUDENT, display_name="学生")
+        self.course = Course.objects.create(code="DETAIL-1", name="详情页课程", semester="2026秋", teacher=self.teacher)
+        CourseMember.objects.create(course=self.course, user=self.student)
+
+    def create(self, status=AssignmentStatus.DRAFT, deadline_days=3, **extra):
+        assignment = Assignment.objects.create(
+            course=self.course, created_by=self.teacher, title="草稿作业",
+            deadline=timezone.now() + timedelta(days=deadline_days), status=status,
+            allowed_extensions=["txt", "pdf"], max_file_size_mb=5, **extra,
+        )
+        AssignmentRecipient.objects.create(assignment=assignment, student=self.student)
+        return assignment
+
+    def page(self, assignment):
+        return self.client.get(f"/assignments/{assignment.pk}/")
+
+    def test_teacher_sees_edit_button_only_for_draft(self):
+        draft = self.create()
+        self.client.force_login(self.teacher)
+        self.assertContains(self.page(draft), 'id="btn-edit-assignment"')
+        self.assertNotContains(self.page(draft), 'id="btn-close-assignment"')
+        published = self.create(status=AssignmentStatus.PUBLISHED)
+        self.assertNotContains(self.page(published), 'id="btn-edit-assignment"')
+        self.assertContains(self.page(published), 'id="btn-close-assignment"')
+        closed = self.create(status=AssignmentStatus.CLOSED)
+        page = self.page(closed)
+        self.assertNotContains(page, 'id="btn-edit-assignment"')
+        self.assertNotContains(page, 'id="btn-close-assignment"')
+
+    def test_student_never_sees_teacher_action_buttons(self):
+        for status in (AssignmentStatus.DRAFT, AssignmentStatus.PUBLISHED, AssignmentStatus.CLOSED):
+            assignment = self.create(status=status)
+            self.client.force_login(self.student)
+            page = self.page(assignment)
+            if status == AssignmentStatus.DRAFT:
+                self.assertEqual(page.status_code, 404)
+                continue
+            self.assertNotContains(page, 'id="btn-edit-assignment"')
+            self.assertNotContains(page, 'id="btn-close-assignment"')
+
+    def test_draft_patch_round_trip_and_published_unchanged_by_ui(self):
+        draft = self.create()
+        self.client.force_login(self.teacher)
+        new_deadline = timezone.now() + timedelta(days=9)
+        response = self.client.patch(
+            f"/api/v1/assignments/{draft.pk}/",
+            {"title": "改后的标题", "deadline": new_deadline.isoformat(), "late_policy": "reject",
+             "allowed_extensions": ["txt"], "max_file_size_mb": 7, "allow_resubmit": False},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        draft.refresh_from_db()
+        self.assertEqual(draft.title, "改后的标题")
+        self.assertEqual(draft.late_policy, "reject")
+        self.assertEqual(draft.extensions, ["txt"])
+        self.assertEqual(draft.max_file_size_mb, 7)
+        self.assertFalse(draft.allow_resubmit)
+        self.assertEqual(draft.status, AssignmentStatus.DRAFT)
+
+    def test_close_published_assignment_api(self):
+        published = self.create(status=AssignmentStatus.PUBLISHED)
+        self.client.force_login(self.teacher)
+        response = self.client.post(f"/api/v1/assignments/{published.pk}/close/", {}, format="json")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["data"]["status"], "closed")
+        published.refresh_from_db()
+        self.assertEqual(published.status, AssignmentStatus.CLOSED)
+
+    def test_student_cannot_close_assignment(self):
+        published = self.create(status=AssignmentStatus.PUBLISHED)
+        self.client.force_login(self.student)
+        self.assertEqual(self.client.post(f"/api/v1/assignments/{published.pk}/close/", {}).status_code, 403)
+
+    def test_student_upload_enabled_before_deadline_and_shows_types(self):
+        published = self.create(status=AssignmentStatus.PUBLISHED, deadline_days=2)
+        self.client.force_login(self.student)
+        page = self.page(published)
+        self.assertContains(page, 'id="upload-form"')
+        self.assertContains(page, 'accept=".txt,.pdf"')
+        self.assertNotContains(page, 'id="upload-blocked-reason"')
+        self.assertIn('type="submit" id="btn-upload">', page.content.decode("utf-8"))
+
+    def test_student_upload_disabled_after_deadline_with_reject_policy(self):
+        published = self.create(status=AssignmentStatus.PUBLISHED, deadline_days=-1, late_policy=LatePolicy.REJECT)
+        self.client.force_login(self.student)
+        page = self.page(published)
+        self.assertContains(page, 'id="upload-blocked-reason"')
+        self.assertContains(page, "作业已截止，当前规则不允许补交")
+        self.assertContains(page, 'id="btn-upload" disabled')
+
+    def test_student_upload_enabled_after_deadline_with_mark_late(self):
+        published = self.create(status=AssignmentStatus.PUBLISHED, deadline_days=-1, late_policy=LatePolicy.MARK_LATE)
+        self.client.force_login(self.student)
+        page = self.page(published)
+        self.assertNotContains(page, 'id="upload-blocked-reason"')
+        self.assertIn('type="submit" id="btn-upload">', page.content.decode("utf-8"))
+
+    def test_student_upload_disabled_when_closed(self):
+        closed = self.create(status=AssignmentStatus.CLOSED)
+        self.client.force_login(self.student)
+        page = self.page(closed)
+        self.assertContains(page, "作业已关闭，不再接收提交")
+        self.assertContains(page, 'id="btn-upload" disabled')
+
+    def test_student_upload_disabled_when_resubmit_not_allowed_and_already_submitted(self):
+        published = self.create(status=AssignmentStatus.PUBLISHED, allow_resubmit=False)
+        submission = Submission.objects.create(assignment=published, student=self.student, latest_version_no=1, status="submitted")
+        SubmissionVersion.objects.create(submission=submission, version_no=1, original_name="a.txt", file_path="a.txt",
+                                         file_size=1, sha256="a" * 64, submitted_at=timezone.now())
+        self.client.force_login(self.student)
+        page = self.page(published)
+        self.assertContains(page, "该作业不允许重交")
+        self.assertContains(page, 'id="btn-upload" disabled')
+
+    def test_teacher_page_shows_no_upload_form(self):
+        published = self.create(status=AssignmentStatus.PUBLISHED)
+        self.client.force_login(self.teacher)
+        page = self.page(published)
+        self.assertNotContains(page, 'id="upload-form"')

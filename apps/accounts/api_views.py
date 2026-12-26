@@ -31,6 +31,14 @@ class LoginView(APIView):
 
         user = authenticate(request, username=username, password=password)
         if user is None:
+            # ModelBackend treats inactive accounts as invalid credentials, so
+            # detect the disabled case here to honour FR01's exception flow.
+            from django.contrib.auth import get_user_model
+            from django.contrib.auth.hashers import check_password
+
+            candidate = get_user_model().objects.filter(username=username).first()
+            if candidate is not None and not candidate.is_active and candidate.check_password(password):
+                raise BusinessError("账号已停用，请联系管理员", ErrorCode.ACCOUNT_DISABLED, 403)
             raise BusinessError("账号或密码不正确", ErrorCode.INVALID_CREDENTIALS, 401)
         if not user.is_active:
             raise BusinessError("账号已停用，请联系管理员", ErrorCode.ACCOUNT_DISABLED, 403)

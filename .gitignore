@@ -24,11 +24,16 @@ media/
 logs/
 *.log
 
+# Local PostgreSQL data directory (portable dev instance)
+.pgdata/
+.pgdata_test/
+
 # Test and coverage artifacts
 .coverage
 .coverage.*
 htmlcov/
 .ruff_cache/
+jieba.cache
 
 # Static collection output
 staticfiles/

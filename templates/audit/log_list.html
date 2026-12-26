@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}操作日志 · 作业管理系统{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>操作日志</h1><small class="text-muted">只读 · NFR08 关键操作留痕检索。日志不含密码、会话标识与完整作业正文。</small></div>
+</div>
+<section class="panel">
+  <div class="panel-heading">
+    <span class="count-label">{{ log_page.paginator.count }} 条记录</span>
+    <form method="get" class="search-form">
+      <input class="form-control" type="search" name="q" value="{{ search_query }}" placeholder="搜索动作/对象/账号" aria-label="搜索日志">
+      <select class="form-select" name="action" aria-label="按动作筛选" style="max-width:150px">
+        <option value="">全部动作</option>
+        {% for value, label in action_options %}<option value="{{ value }}"{% if value == action_filter %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <input class="form-control" type="date" name="date_from" value="{{ date_from }}" aria-label="开始日期" style="max-width:150px">
+      <input class="form-control" type="date" name="date_to" value="{{ date_to }}" aria-label="结束日期" style="max-width:150px">
+      <button class="btn btn-primary" type="submit">筛选</button>
+    </form>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle">
+      <thead><tr><th>时间</th><th>操作者</th><th>动作</th><th>对象</th><th>对象标识</th><th>来源IP</th><th>详情摘要</th></tr></thead>
+      <tbody>
+        {% for row in log_rows %}
+        <tr>
+          <td class="date-cell">{{ row.created_at|date:"Y-m-d H:i:s" }}</td>
+          <td>{% if row.actor_username %}{{ row.actor_name }} <span class="text-muted">({{ row.actor_username }})</span>{% else %}{{ row.actor_name }}{% endif %}</td>
+          <td>{{ row.action_label }}</td>
+          <td>{{ row.target_type }}</td>
+          <td>{{ row.target_id }}</td>
+          <td>{{ row.ip_address|default:"-" }}</td>
+          <td class="small text-muted">{{ row.detail }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="text-muted p-3">暂无符合条件日志</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="list-pagination">
+    <span>第 {{ log_page.number }} / {{ log_page.paginator.num_pages }} 页 · {{ generated_at }} 生成</span>
+    <div>
+      {% if log_page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ log_page.previous_page_number }}&q={{ search_query|urlencode }}&action={{ action_filter|urlencode }}&date_from={{ date_from|urlencode }}&date_to={{ date_to|urlencode }}">上一页</a>{% endif %}
+      {% if log_page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ log_page.next_page_number }}&q={{ search_query|urlencode }}&action={{ action_filter|urlencode }}&date_from={{ date_from|urlencode }}&date_to={{ date_to|urlencode }}">下一页</a>{% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}

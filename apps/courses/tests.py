@@ -69,14 +69,26 @@ class CourseCreateTests(TestCase):
         response = self.client.post(self.url, self.payload(), format="json")
         self.assertEqual(response.status_code, 401, response.content)
 
-    def test_duplicate_code_is_rejected(self):
-        Course.objects.create(code="CS-2026-02", name="已有课程", semester="2026春", teacher=self.teacher)
+    def test_duplicate_code_in_same_semester_is_rejected(self):
+        Course.objects.create(code="CS-2026-02", name="已有课程", semester="2026秋", teacher=self.teacher)
         self.client.force_authenticate(self.teacher)
         response = self.client.post(self.url, self.payload(name="另一门课"), format="json")
         self.assertEqual(response.status_code, 400, response.content)
         self.assertEqual(response.json()["error"]["code"], "VALIDATION_ERROR")
         self.assertIn("code", response.json()["error"]["fields"])
         self.assertEqual(Course.objects.filter(code="CS-2026-02").count(), 1)
+
+    def test_same_code_in_another_semester_is_allowed(self):
+        """同一门课在不同年份/学期重新开设（新学年）必须可以创建。"""
+        Course.objects.create(code="CS-2026-02", name="数据库原理", semester="2025秋", teacher=self.teacher)
+        self.client.force_authenticate(self.teacher)
+        response = self.client.post(self.url, self.payload(), format="json")
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(Course.objects.filter(code="CS-2026-02").count(), 2)
+        self.assertEqual(
+            set(Course.objects.filter(code="CS-2026-02").values_list("semester", flat=True)),
+            {"2025秋", "2026秋"},
+        )
 
     def test_invalid_code_format_is_rejected(self):
         self.client.force_authenticate(self.teacher)

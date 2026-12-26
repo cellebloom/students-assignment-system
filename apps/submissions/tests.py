@@ -78,7 +78,6 @@ class TeacherSubmissionReviewTests(TestCase):
                 self.assertEqual(download.status_code, 200)
                 self.assertEqual(b"".join(download.streaming_content), content)
                 self.assertIn("attachment;", download["Content-Disposition"])
-                download.close()
 
     def test_students_and_other_teachers_cannot_list_or_read_another_students_work(self):
         for actor in (self.other_student, self.other_teacher):

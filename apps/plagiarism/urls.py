@@ -10,12 +10,14 @@ from apps.courses.services import ensure_course_teacher
 from config.api import success_response
 
 from .grouping import similarity_groups
-from .models import PlagiarismTask, ReviewDecision
+from .models import PlagiarismTask, ReviewDecision, TaskItem, WebCompareTask
 from .services import create_task, get_similarity_result, result_fragments, run_task
+from .webcompare import create_web_task, get_web_task_or_404, run_web_task, web_report
 
 
 class Options(serializers.Serializer):
     threshold = serializers.FloatField(min_value=0, max_value=1, default=0.8)
+    include_history = serializers.BooleanField(default=False)
 
     def validate_threshold(self, value):
         if not math.isfinite(value):
@@ -27,6 +29,7 @@ def report(task):
     def describe(item):
         v = item.version
         user = v.submission.student
+        course = v.submission.assignment.course
         return dict(
             version_id=v.pk,
             version_no=v.version_no,
@@ -35,37 +38,52 @@ def report(task):
             filename=v.original_name,
             status=item.status,
             error=item.error,
+            scope=item.scope,
+            semester=course.semester,
+            course=course.code,
         )
 
-    items = list(task.items.select_related("version__submission__student__profile"))
+    items = list(task.items.select_related("version__submission__student__profile",
+                                           "version__submission__assignment__course"))
     lookup = {i.pk: describe(i) for i in items}
     all_results = list(task.results.select_related("left", "right").prefetch_related("decisions").order_by("-score", "id"))
     suspicious_results = [result for result in all_results if result.score >= task.threshold]
+    current_results = [r for r in all_results if TaskItem.Scope.HISTORY not in (r.left.scope, r.right.scope)]
+    history_suspicious = [r for r in suspicious_results if TaskItem.Scope.HISTORY in (r.left.scope, r.right.scope)]
     confirmed_versions = set(ReviewDecision.objects.filter(
         version_id__in=[item.version_id for item in items], status=ReviewDecision.Status.CONFIRMED,
     ).values_list("version_id", flat=True))
+
+    def pair(result):
+        return dict(
+            id=result.pk,
+            comparison_url=reverse("plagiarism-comparison", args=[result.pk]),
+            left_version_id=result.left.version_id,
+            right_version_id=result.right.version_id,
+            left=lookup[result.left_id],
+            right=lookup[result.right_id],
+            score=result.score,
+            flagged=True,
+            history=TaskItem.Scope.HISTORY in (result.left.scope, result.right.scope),
+        )
+
+    current_items = [i for i in items if i.scope == TaskItem.Scope.CURRENT]
+    history_items = [i for i in items if i.scope == TaskItem.Scope.HISTORY]
     return dict(
         id=task.pk,
         status=task.status,
         threshold=task.threshold,
         error=task.error,
+        include_history=task.include_history,
         items=list(lookup.values()),
+        current_count=len(current_items),
+        history_count=len(history_items),
         checked_pairs=len(all_results),
-        suspicious_count=len(suspicious_results),
-        groups=similarity_groups(all_results, lookup, task.threshold, confirmed_versions),
-        results=[
-            dict(
-                id=r.pk,
-                comparison_url=reverse("plagiarism-comparison", args=[r.pk]),
-                left_version_id=r.left.version_id,
-                right_version_id=r.right.version_id,
-                left=lookup[r.left_id],
-                right=lookup[r.right_id],
-                score=r.score,
-                flagged=True,
-            )
-            for r in suspicious_results
-        ],
+        suspicious_count=sum(1 for r in current_results if r.score >= task.threshold),
+        history_suspicious_count=len(history_suspicious),
+        groups=similarity_groups(current_results, lookup, task.threshold, confirmed_versions),
+        results=[pair(r) for r in current_results if r.score >= task.threshold],
+        history_results=[pair(r) for r in history_suspicious],
     )
 
 
@@ -84,7 +102,12 @@ class Collection(APIView):
     def post(self, request, assignment_id):
         options = Options(data=request.data)
         options.is_valid(raise_exception=True)
-        task = create_task(request.user, get_assignment_or_404(assignment_id), options.validated_data["threshold"])
+        task = create_task(
+            request.user,
+            get_assignment_or_404(assignment_id),
+            options.validated_data["threshold"],
+            include_history=options.validated_data["include_history"],
+        )
         return success_response(report(task), 201, request)
 
 
@@ -124,10 +147,52 @@ class ResultFragments(APIView):
         )
 
 
+class WebCompareCollection(APIView):
+    def get(self, request, assignment_id):
+        assignment = get_assignment_or_404(assignment_id)
+        ensure_course_teacher(request.user, assignment.course)
+        return success_response(
+            [web_report(task) for task in WebCompareTask.objects.filter(assignment=assignment).order_by("-id")[:20]],
+            request=request,
+        )
+
+    def post(self, request, assignment_id):
+        from apps.submissions.models import SubmissionVersion
+        from config.api import BusinessError
+
+        assignment = get_assignment_or_404(assignment_id)
+        ensure_course_teacher(request.user, assignment.course)
+        options = Options(data=request.data)
+        options.is_valid(raise_exception=True)
+        version_id = request.data.get("version_id")
+        if not version_id:
+            raise BusinessError("请指定要检索的提交版本")
+        version = SubmissionVersion.objects.filter(pk=version_id, submission__assignment=assignment).first()
+        if version is None:
+            raise BusinessError("该提交不存在或不属于当前作业")
+        task = create_web_task(request.user, version, options.validated_data["threshold"])
+        return success_response(web_report(task), 201, request)
+
+
+class WebCompareDetail(APIView):
+    def get(self, request, task_id):
+        task = get_web_task_or_404(task_id, request.user)
+        return success_response(web_report(task), request=request)
+
+
+class WebCompareRun(APIView):
+    def post(self, request, task_id):
+        task = get_web_task_or_404(task_id, request.user)
+        return success_response(web_report(run_web_task(request.user, task)), request=request)
+
+
 urlpatterns = [
     path("assignments/<int:assignment_id>/plagiarism-tasks/", Collection.as_view()),
     path("plagiarism-tasks/<int:task_id>/", Detail.as_view()),
     path("plagiarism-tasks/<int:task_id>/run/", Run.as_view()),
     path("plagiarism-tasks/<int:task_id>/results/", Detail.as_view()),
     path("plagiarism-results/<int:result_id>/fragments/", ResultFragments.as_view()),
+    path("assignments/<int:assignment_id>/web-compare/", WebCompareCollection.as_view()),
+    path("web-compare/<int:task_id>/", WebCompareDetail.as_view()),
+    path("web-compare/<int:task_id>/run/", WebCompareRun.as_view()),
 ]

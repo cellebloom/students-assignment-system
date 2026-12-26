@@ -105,16 +105,48 @@ $(function () {
     return $card;
   }
 
+  function historyResult(hit) {
+    var $card = $('<section class="card mb-2 border-warning">');
+    var $body = $('<div class="card-body">').appendTo($card);
+    $('<span class="badge text-bg-warning me-2">').text(percent(hit.score)).appendTo($body);
+    $('<span class="fw-semibold">').text(memberLabel(hit.left) + ' 与 ' + memberLabel(hit.right)).appendTo($body);
+    $('<p class="small text-muted mt-2 mb-1">').text(
+      '往年提交：' + (hit.right.semester || hit.left.semester || '') + ' · ' + (hit.right.course || hit.left.course || '')
+    ).appendTo($body);
+    if (hit.comparison_url) {
+      $('<a class="btn btn-sm btn-outline-primary">').attr('href', hit.comparison_url).text('查看相似片段').appendTo($body);
+    }
+    return $card;
+  }
+
+  function historySection(data) {
+    var hits = data.history_results || [];
+    if (!data.include_history) return '';
+    var $section = $('<section class="card mb-3">');
+    var $body = $('<div class="card-body">').appendTo($section);
+    $('<h5>').text('与往年同课程作业比对').appendTo($body);
+    $('<p class="small text-muted">').text('往届提交只作为历史证据，不参与本学期的自动认定。').appendTo($body);
+    if (!hits.length) {
+      $('<div class="similarity-empty">').text('未发现达到阈值的往年相似内容。').appendTo($body);
+      return $section;
+    }
+    hits.forEach(function (hit) { $body.append(historyResult(hit)); });
+    return $section;
+  }
+
   function show(data) {
     var $result = $('#check-result').empty();
     var groups = data.groups || [];
-    var failed = data.items.filter(function (item) { return item.status === 'failed'; });
-    var parsed = data.items.filter(function (item) { return item.status === 'success'; }).length;
+    var currentItems = data.items.filter(function (item) { return item.scope !== 'history'; });
+    var failed = currentItems.filter(function (item) { return item.status === 'failed'; });
+    var parsed = currentItems.filter(function (item) { return item.status === 'success'; }).length;
     var involved = groups.reduce(function (count, group) { return count + group.members.length; }, 0);
     var $summary = $('<section class="card mb-3">').appendTo($result);
     var $body = $('<div class="card-body">').appendTo($summary);
     $('<h5>').text('任务 #' + data.id + ' · ' + (statusText[data.status] || data.status)).appendTo($body);
-    $('<p>').text('本次提交 ' + data.items.length + ' 人 · 成功解析 ' + parsed +
+    var currentCount = data.current_count != null ? data.current_count : currentItems.length;
+    var historyNote = data.include_history ? ' · 往年参考 ' + (data.history_count || 0) + ' 份' : '';
+    $('<p>').text('本次提交 ' + currentCount + ' 人' + historyNote + ' · 成功解析 ' + parsed +
       ' 人 · 共比较 ' + data.checked_pairs + ' 对 · 提醒阈值 ' + percent(data.threshold)).appendTo($body);
     $('<p class="fw-semibold mb-0">').text(
       '发现 ' + groups.length + ' 个可疑分组 · 涉及 ' + involved + ' 人 · ' + data.suspicious_count + ' 对达到阈值'
@@ -130,6 +162,8 @@ $(function () {
     if (!groups.length) {
       $('<div class="similarity-empty">').text(data.status === 'completed' ?
         '未发现达到提醒阈值的高相似配对。' : '任务尚未产生结果。').appendTo($result);
+      var $historyEmpty = historySection(data);
+      if ($historyEmpty) $result.append($historyEmpty);
       return;
     }
     $('<h4 class="mt-4 mb-2">').text('高相似作业分组').appendTo($result);
@@ -137,6 +171,8 @@ $(function () {
       '同组内的相似度可能低于阈值，以对比矩阵为准。'
     ).appendTo($result);
     groups.forEach(function (group, index) { $result.append(groupCard(group, index)); });
+    var $history = historySection(data);
+    if ($history) $result.append($history);
   }
 
   function fail(error) {
@@ -146,9 +182,12 @@ $(function () {
   $('#run-check').on('click', function () {
     var input = document.getElementById('threshold');
     if (!input.reportValidity()) return;
+    var historyBox = document.getElementById('include-history');
     $('#run-check').prop('disabled', true);
     $('#check-result').empty().append($('<div class="similarity-empty">').text('正在提取文本并比较，请勿重复提交…'));
-    Api.post(base, {threshold: Number(input.value) / 100})
+    var payload = {threshold: Number(input.value) / 100};
+    if (historyBox && historyBox.checked) payload.include_history = true;
+    Api.post(base, payload)
       .then(function (data) { return Api.post('/api/v1/plagiarism-tasks/' + data.id + '/run/', {}); })
       .then(function (data) { window.location.assign(window.location.pathname + '?task=' + data.id); })
       .catch(fail)

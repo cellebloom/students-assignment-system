@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}网上比对 · {{ assignment.title }}{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <h1>网上比对</h1>
+    <p>{{ assignment.course.name }} · {{ assignment.title }}</p>
+  </div>
+  <a class="btn btn-outline-primary" href="{% url 'plagiarism-page' assignment.pk %}">返回作业查重</a>
+</div>
+
+<section class="card mb-3">
+  <div class="card-body">
+    <p class="text-muted mb-2">
+      把学生提交的最长句子上网检索，按“句子中的有效词有多少出现在搜索结果标题/摘要里”给出占比。
+      这是段落级预警，不是全网全文比对，也不能作为抄袭认定依据。
+    </p>
+    <div class="row g-2 align-items-end">
+      <div class="col-md-5">
+        <label class="form-label" for="web-version">选择要检索的提交</label>
+        <select class="form-select" id="web-version">
+          {% for student in students %}
+          <option value="{{ student.version_id }}">{{ student.name }}（{{ student.username }}）· {{ student.filename }}</option>
+          {% empty %}
+          <option value="">暂无可检索的有效提交</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-auto">
+        <label class="form-label" for="web-threshold">相似占比阈值（%）</label>
+        <input id="web-threshold" class="form-control" type="number" value="80" min="0" max="100" step="1">
+      </div>
+      <div class="col-auto">
+        <button id="run-web-compare" type="button" class="btn btn-primary" {% if not students or assignment.status == 'draft' %}disabled{% endif %}>开始网上比对</button>
+      </div>
+    </div>
+    <p class="small text-muted mt-2 mb-0">每个版本最多检索 6 个句子；搜索服务不可用或限流时任务会标记为失败并显示原因，不会显示成“没有相似”。</p>
+  </div>
+</section>
+
+<section class="card mb-3">
+  <div class="card-body">
+    <h5>历史网上比对</h5>
+    <form method="get" class="row g-2 align-items-center">
+      <div class="col-md-7">
+        <label class="visually-hidden" for="web-history">选择网上比对记录</label>
+        <select class="form-select" id="web-history" name="task" {% if not history %}disabled{% endif %}>
+          {% for task in history %}
+          <option value="{{ task.id }}" {% if task == selected %}selected{% endif %}>#{{ task.id }} · {{ task.created_at|date:"Y-m-d H:i" }} · {% if task.status == 'completed' %}已完成{% elif task.status == 'failed' %}失败{% elif task.status == 'running' %}执行中{% else %}待执行{% endif %}</option>
+          {% empty %}<option>尚无网上比对任务</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-auto"><button class="btn btn-outline-secondary" {% if not history %}disabled{% endif %}>查看记录</button></div>
+    </form>
+  </div>
+</section>
+
+<div id="web-compare-result" aria-live="polite">
+  {% if selected %}正在加载结果…{% else %}尚未选择记录。{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+window.ASSIGNMENT_ID = {{ assignment.id }};
+window.WEB_TASK_ID = {{ selected.pk|default:"null" }};
+</script>
+<script src="{% static 'js/web_compare.js' %}?v=web-1"></script>
+{% endblock %}

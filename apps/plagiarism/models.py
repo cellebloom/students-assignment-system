@@ -10,13 +10,19 @@ class PlagiarismTask(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     error = models.CharField(max_length=255, blank=True)
     algorithm = models.CharField(max_length=80, default="jieba-tfidf-cosine-v1")
+    include_history = models.BooleanField(default=False)
 
 
 class TaskItem(models.Model):
+    class Scope(models.TextChoices):
+        CURRENT = "current", "本次作业"
+        HISTORY = "history", "往年提交"
+
     task = models.ForeignKey(PlagiarismTask, related_name="items", on_delete=models.CASCADE)
     version = models.ForeignKey("submissions.SubmissionVersion", on_delete=models.PROTECT)
     status = models.CharField(max_length=20, default="pending")
     error = models.CharField(max_length=255, blank=True)
+    scope = models.CharField(max_length=10, choices=Scope.choices, default=Scope.CURRENT)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["task", "version"], name="unique_task_version")]
@@ -73,3 +79,39 @@ class ReviewAppeal(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["decision"], condition=models.Q(resolved_at__isnull=True), name="one_pending_review_appeal"),
         ]
+
+
+class WebCompareTask(models.Model):
+    """One web-comparison run for a submission of an assignment."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "待执行"
+        RUNNING = "running", "执行中"
+        COMPLETED = "completed", "已完成"
+        FAILED = "failed", "失败"
+
+    assignment = models.ForeignKey("assignments.Assignment", on_delete=models.PROTECT)
+    version = models.ForeignKey("submissions.SubmissionVersion", on_delete=models.PROTECT, related_name="web_compare_tasks")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    threshold = models.FloatField(default=0.8)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    error = models.CharField(max_length=255, blank=True)
+    checked_sentences = models.IntegerField(default=0)
+    summary = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-id"]
+
+
+class WebCompareHit(models.Model):
+    """One sentence of a submission matched against a search result snippet."""
+
+    task = models.ForeignKey(WebCompareTask, related_name="hits", on_delete=models.CASCADE)
+    sentence = models.TextField()
+    query = models.CharField(max_length=255)
+    title = models.CharField(max_length=300)
+    url = models.CharField(max_length=500)
+    snippet = models.TextField(blank=True)
+    score = models.FloatField()
+    flagged = models.BooleanField(default=False)

@@ -13,7 +13,7 @@ from apps.grading.services import own_grades
 from apps.plagiarism.models import ReviewAppeal
 from apps.plagiarism.review import own_decisions
 from apps.courses.services import is_course_teacher
-from apps.submissions.services import get_my_submission
+from apps.submissions.services import get_my_submission, submission_block_reason
 from config.api import NotFoundError, PermissionError
 
 from .services import ensure_assignment_access, get_assignment_or_404
@@ -35,6 +35,13 @@ class AssignmentDetailPageView(LoginRequiredMixin, TemplateView):
         context["assignment"] = assignment
         context["course"] = assignment.course
         context["is_teacher"] = is_course_teacher(self.request.user, assignment.course)
+        if context["is_teacher"]:
+            context["can_submit"] = False
+            context["submit_block_reason"] = None
+        else:
+            context["submit_block_reason"] = submission_block_reason(self.request.user, assignment)
+            context["can_submit"] = context["submit_block_reason"] is None
+        context["accept_extensions"] = ",".join("." + ext for ext in assignment.extensions)
         context["my_submission"] = None if context["is_teacher"] else get_my_submission(self.request.user, assignment)
         role = get_role(self.request.user)
         context["can_view_grades"] = role == UserRole.STUDENT and not context["is_teacher"]

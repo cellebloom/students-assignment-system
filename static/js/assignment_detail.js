@@ -4,6 +4,7 @@
 
   var assignmentId = window.ASSIGNMENT_ID;
   var isTeacher = window.IS_TEACHER;
+  var canSubmit = window.CAN_SUBMIT !== false;
   var statusText = { submitted: '已提交', late: '迟交', not_submitted: '未提交' };
   var submissionPage = 1;
   var progress = null;
@@ -171,7 +172,90 @@
       });
   }
 
+  function toLocalInput(value) {
+    var date = new Date(value);
+    if (!value || isNaN(date.getTime())) { return ''; }
+    var parts = {};
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).formatToParts(date).forEach(function (part) { parts[part.type] = part.value; });
+    return parts.year + '-' + parts.month + '-' + parts.day + 'T' + parts.hour + ':' + parts.minute;
+  }
+
+  function loadAssignmentForEdit() {
+    return Api.get('/api/v1/assignments/' + assignmentId + '/').then(function (data) {
+      $('#edit-title').val(data.title || '');
+      $('#edit-description').val(data.description || '');
+      $('#edit-deadline').val(toLocalInput(data.deadline));
+      $('#edit-extensions').val((data.allowed_extensions || []).join(','));
+      $('#edit-max-size').val(data.max_file_size_mb || 10);
+      $('#edit-late-policy').val(data.late_policy || 'mark_late');
+      $('#edit-allow-resubmit').prop('checked', Boolean(data.allow_resubmit));
+      Api.hideAlert('#edit-assignment-error');
+      $('#edit-assignment-modal').modal('show');
+    }).catch(function (err) { Api.showAlert('#page-alert', err.message); });
+  }
+
   $(function () {
+    $('#btn-edit-assignment').on('click', function () { loadAssignmentForEdit(); });
+
+    $('#btn-save-assignment-edit').on('click', function () {
+      Api.hideAlert('#edit-assignment-error');
+      var title = ($('#edit-title').val() || '').trim();
+      if (!title) {
+        Api.showAlert('#edit-assignment-error', '请填写作业标题');
+        return;
+      }
+      if (!$('#edit-deadline').val()) {
+        Api.showAlert('#edit-assignment-error', '请选择截止时间');
+        return;
+      }
+      var extensions = ($('#edit-extensions').val() || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+      if (!extensions.length) {
+        Api.showAlert('#edit-assignment-error', '请至少填写一种学生提交允许的扩展名');
+        return;
+      }
+      if (!$('#edit-max-size')[0].checkValidity()) {
+        Api.showAlert('#edit-assignment-error', '学生提交上限必须为 1 至 100MB 的整数');
+        return;
+      }
+      var payload = {
+        title: title,
+        description: ($('#edit-description').val() || '').trim(),
+        deadline: $('#edit-deadline').val(),
+        allowed_extensions: extensions,
+        max_file_size_mb: Number($('#edit-max-size').val() || 10),
+        late_policy: $('#edit-late-policy').val(),
+        allow_resubmit: $('#edit-allow-resubmit').is(':checked')
+      };
+      $('#btn-save-assignment-edit').prop('disabled', true).text('保存中…');
+      Api.patch('/api/v1/assignments/' + assignmentId + '/', payload)
+        .then(function () {
+          $('#edit-assignment-modal').modal('hide');
+          Api.showAlert('#page-alert', '草稿已保存', 'success');
+          window.location.reload();
+        })
+        .catch(function (err) { Api.showAlert('#edit-assignment-error', err.message); })
+        .always(function () {
+          $('#btn-save-assignment-edit').prop('disabled', false).text('保存修改');
+        });
+    });
+
+    $('#btn-close-assignment').on('click', function () {
+      if (!confirm('确认关闭该已发布作业？关闭后学生端不再接收提交。')) { return; }
+      $(this).prop('disabled', true);
+      Api.post('/api/v1/assignments/' + assignmentId + '/close/', {})
+        .then(function () {
+          Api.showAlert('#page-alert', '作业已关闭', 'success');
+          window.location.reload();
+        })
+        .catch(function (err) {
+          $(this).prop('disabled', false);
+          Api.showAlert('#page-alert', err.message);
+        });
+    });
+
     $('#version-prev').on('click', function () { loadVersions(selectedSubmissionId, versionPage - 1); });
     $('#version-next').on('click', function () { loadVersions(selectedSubmissionId, versionPage + 1); });
     if (isTeacher) {
@@ -202,6 +286,10 @@
 
     $('#upload-form').on('submit', function (event) {
       event.preventDefault();
+      if (!canSubmit) {
+        Api.showAlert('#page-alert', '当前状态下不能上传作业');
+        return;
+      }
       var input = document.getElementById('upload-file');
       if (!input.files || !input.files.length) {
         Api.showAlert('#page-alert', '请选择要上传的文件');

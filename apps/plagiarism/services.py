@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 @transaction.atomic
-def create_task(actor, assignment, threshold):
+def create_task(actor, assignment, threshold, include_history=False):
     ensure_course_teacher(actor, assignment.course)
     if not isinstance(threshold, (int, float)) or not math.isfinite(threshold) or not 0 <= threshold <= 1:
         raise BusinessError("阈值必须是0到1之间的有限数值")
@@ -36,9 +36,57 @@ def create_task(actor, assignment, threshold):
     )
     if not 2 <= len(versions) <= 100:
         raise BusinessError("每次查重需要2至100名学生的最新有效提交")
-    task = PlagiarismTask.objects.create(assignment=assignment, created_by=actor, threshold=threshold)
+    task = PlagiarismTask.objects.create(
+        assignment=assignment, created_by=actor, threshold=threshold, include_history=bool(include_history),
+    )
     TaskItem.objects.bulk_create([TaskItem(task=task, version=v) for v in versions])
+    if include_history:
+        history_versions = historical_versions(assignment)
+        TaskItem.objects.bulk_create(
+            [TaskItem(task=task, version=v, scope=TaskItem.Scope.HISTORY) for v in history_versions]
+        )
     return task
+
+
+def historical_versions(assignment):
+    """Latest valid versions from other semesters of the same course.
+
+    Same course = same course name or same course code (a course is re-offered
+    in a new semester as a separate Course row). Only versions that are the
+    student's latest valid submission for an assignment published in another
+    semester are used. Overlapping students (e.g. repeaters) are skipped so a
+    self-comparison never happens.
+    """
+    from apps.courses.services import related_courses
+
+    related = list(related_courses(assignment.course))
+    if not related:
+        return []
+    current_students = set(
+        SubmissionVersion.objects.filter(
+            submission__assignment=assignment, is_valid=True, version_no=F("submission__latest_version_no")
+        ).values_list("submission__student_id", flat=True)
+    )
+    candidates = (
+        SubmissionVersion.objects.filter(
+            submission__assignment__course__in=related,
+            submission__assignment__status__in=["published", "closed"],
+            is_valid=True,
+            version_no=F("submission__latest_version_no"),
+        )
+        .exclude(submission__student_id__in=current_students)
+        .select_related("submission__assignment__course", "submission__student")
+        .order_by("submission__assignment__course__semester", "submission__assignment__course_id", "id")
+    )
+    seen = set()
+    versions = []
+    for version in candidates:
+        key = (version.submission.student_id, version.sha256)
+        if key in seen:
+            continue
+        seen.add(key)
+        versions.append(version)
+    return versions[:100]
 
 
 def run_task(actor, task):
@@ -62,17 +110,23 @@ def run_task(actor, task):
                 item.error = "解析失败：请检查格式、编码、文件完整性及查重限制"
                 SubmissionVersion.objects.filter(pk=item.version_id).update(parse_status="failed", extracted_text=None)
             item.save(update_fields=["status", "error"])
-        if len(valid) < 2:
+        current = [i for i, item in enumerate(valid) if item.scope == TaskItem.Scope.CURRENT]
+        history = [i for i, item in enumerate(valid) if item.scope == TaskItem.Scope.HISTORY]
+        if len(current) < 2:
             raise ValueError("成功解析的学生提交不足2份")
-        scores = similarities(texts)
+        scores = similarities(texts) if texts else None
         results, exact_pairs = [], []
-        for i, left in enumerate(valid):
+        for i in current:
             for j in range(i + 1, len(valid)):
+                left_item, right_item = valid[i], valid[j]
                 identical = texts[i] == texts[j]
                 score = 1.0 if identical else float(max(0, min(1, scores[i, j])))
-                result = SimilarityResult(task=task, left=left, right=valid[j], score=score)
+                result = SimilarityResult(task=task, left=left_item, right=right_item, score=score)
                 results.append(result)
-                if identical:
+                # Automatic exact-match policy applies to current-vs-current only:
+                # a match against a previous year is evidence for the teacher,
+                # not an automatic penalty in this semester.
+                if identical and right_item.scope == TaskItem.Scope.CURRENT:
                     exact_pairs.append(result)
         with transaction.atomic():
             SimilarityResult.objects.bulk_create(results)

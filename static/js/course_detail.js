@@ -52,6 +52,9 @@
           var actions = '';
           if (isTeacher && item.status === 'active') {
             actions = '<button class="btn btn-sm btn-outline-danger btn-remove-member" data-user="' + item.user_id + '">移出</button>';
+          } else if (isTeacher && item.status === 'removed') {
+            actions = '<button class="btn btn-sm btn-outline-success btn-restore-member" data-username="' +
+              Api.escape(item.username) + '" data-role="' + Api.escape(item.member_role) + '">恢复</button>';
           }
           return '<tr>' +
             '<td>' + Api.escape(item.username) + '</td>' +
@@ -101,18 +104,27 @@
     });
 
     $(document).on('click', '.btn-remove-member', function () {
+      if (!confirm('确认将该成员移出课程？历史提交与成绩会保留，重新加入时会恢复原成员记录。')) { return; }
       var userId = $(this).data('user');
       Api.del('/api/v1/courses/' + courseId + '/members/' + userId + '/')
         .then(function () { loadMembers(); })
         .catch(function (err) { Api.showAlert('#assignment-alert', err.message); });
     });
 
+    $(document).on('click', '.btn-restore-member', function () {
+      Api.post('/api/v1/courses/' + courseId + '/members/', {
+        username: $(this).data('username'),
+        member_role: $(this).data('role')
+      }).then(function () { loadMembers(); })
+        .catch(function (err) { Api.showAlert('#assignment-alert', err.message); });
+    });
+
     $('#member-form').on('submit', function (event) {
       event.preventDefault();
       Api.post('/api/v1/courses/' + courseId + '/members/', {
-        user_id: Number($('#member-user-id').val()),
+        username: ($('#member-username').val() || '').trim(),
         member_role: $('#member-role').val()
-      }).then(function () { loadMembers(); $('#member-user-id').val(''); })
+      }).then(function () { loadMembers(); $('#member-username').val(''); })
         .catch(function (err) { Api.showAlert('#assignment-alert', err.message); });
     });
 

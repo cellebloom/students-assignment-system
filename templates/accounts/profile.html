@@ -2,12 +2,25 @@
 {% block title %}个人中心 · 作业管理系统{% endblock %}
 {% block content %}
 <div class="page-heading"><h1>个人中心</h1></div>
+<section class="card col-lg-6 mb-3">
+  <div class="card-body">
+    <h2 class="h5 mb-3">显示名称</h2>
+    {% for message in messages %}
+    <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %}" role="status">{{ message }}</div>
+    {% endfor %}
+    <form method="post" action="{% url 'profile-display-name' %}">
+      {% csrf_token %}
+      <div class="mb-3">
+        <label class="form-label" for="profile-display-name">姓名（显示在课程成员、提交与成绩页面）</label>
+        <input class="form-control" id="profile-display-name" name="display_name" maxlength="60" value="{{ user.profile.display_name|default:user.username }}" required>
+      </div>
+      <button type="submit" class="btn btn-outline-primary">保存显示名称</button>
+    </form>
+  </div>
+</section>
 <section class="card col-lg-6">
   <div class="card-body">
     <h2 class="h5 mb-3">修改密码</h2>
-    {% for message in messages %}
-    <div class="alert alert-success" role="status">{{ message }}</div>
-    {% endfor %}
     <form method="post">
       {% csrf_token %}
       {{ form.non_field_errors }}

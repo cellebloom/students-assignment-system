@@ -3,14 +3,18 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.contrib import messages
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.contrib.auth import logout
 from django.contrib.auth.forms import PasswordChangeForm
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import PasswordChangeView
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
 from django.views import View
 from django.views.generic import TemplateView
+
+from .models import UserRole
+from .services import ensure_profile, get_role
 
 
 class LoginPageView(TemplateView):
@@ -57,6 +61,40 @@ class ProfilePageView(PasswordChangeView):
         response = super().form_valid(form)
         messages.success(self.request, "密码已修改。")
         return response
+
+
+class ProfileDisplayNameView(LoginRequiredMixin, View):
+    """Usability improvement (class C): signed-in user edits only their own display name."""
+
+    login_url = "/login/"
+
+    def post(self, request):
+        display_name = (request.POST.get("display_name") or "").strip()[:60]
+        if not display_name:
+            messages.error(request, "显示名称不能为空。")
+            return redirect("profile")
+        profile = ensure_profile(request.user)
+        profile.display_name = display_name
+        profile.save(update_fields=["display_name", "updated_at"])
+        messages.success(request, "显示名称已更新。")
+        return redirect("profile")
+
+
+class AdminAccountsPageView(LoginRequiredMixin, TemplateView):
+    """FR02: administrator account management page (list / filter / create / role / disable)."""
+
+    template_name = "accounts/admin_accounts.html"
+    login_url = "/login/"
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and get_role(request.user) != UserRole.ADMIN:
+            raise PermissionDenied("仅管理员可以访问账号管理页面")
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["role_options"] = UserRole.choices
+        return context
 
 
 class LogoutPageView(View):

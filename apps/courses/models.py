@@ -21,7 +21,7 @@ class MemberStatus(models.TextChoices):
 
 
 class Course(models.Model):
-    code = models.CharField("课程代码", max_length=30, unique=True)
+    code = models.CharField("课程代码", max_length=30)
     name = models.CharField("课程名称", max_length=120)
     semester = models.CharField("学期", max_length=30)
     teacher = models.ForeignKey(
@@ -40,7 +40,13 @@ class Course(models.Model):
         verbose_name = "课程"
         verbose_name_plural = "课程"
         ordering = ["-created_at"]
-        indexes = [models.Index(fields=["teacher", "status"], name="idx_course_teacher_status")]
+        indexes = [
+            models.Index(fields=["teacher", "status"], name="idx_course_teacher_status"),
+            models.Index(fields=["name"], name="idx_course_name"),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=["code", "semester"], name="uk_course_code_semester"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.code} {self.name}"

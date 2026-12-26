@@ -92,3 +92,92 @@ class DashboardTests(TestCase):
         self.assertContains(response, "已发布题目")
         self.assertContains(response, "第二份课程作业")
         self.assertContains(response, "查看提交名单")
+
+    def test_assignment_list_status_filter_for_teacher(self):
+        self.client.force_login(self.teacher)
+        response = self.client.get("/assignments/", {"status": "draft"})
+        self.assertContains(response, "秘密草稿题目")
+        self.assertNotContains(response, "已发布题目")
+        response = self.client.get("/assignments/", {"status": "published"})
+        self.assertContains(response, "已发布题目")
+        self.assertNotContains(response, "秘密草稿题目")
+        self.assertEqual(response.context["status_filter"], "published")
+
+    def test_assignment_list_status_filter_for_student_hides_drafts_always(self):
+        self.client.force_login(self.student)
+        response = self.client.get("/assignments/", {"status": "draft"})
+        self.assertEqual(response.context["status_filter"], "")
+        self.assertNotContains(response, "秘密草稿题目")
+        self.assertContains(response, "已发布题目")
+
+    def test_overdue_unsubmitted_assignments_sort_first(self):
+        overdue = Assignment.objects.create(
+            course=self.course, created_by=self.teacher, title="已过期未交",
+            status="published", deadline=timezone.now() - timedelta(days=1),
+        )
+        self.client.force_login(self.student)
+        response = self.client.get("/assignments/")
+        titles = [item.title for item in response.context["assignment_page"].object_list]
+        self.assertEqual(titles[0], "已过期未交")
+        self.assertIn("已发布题目", titles)
+
+    def test_invalid_status_filter_is_ignored(self):
+        self.client.force_login(self.teacher)
+        response = self.client.get("/assignments/", {"status": "bogus"})
+        self.assertEqual(response.context["status_filter"], "")
+        self.assertContains(response, "秘密草稿题目")
+
+    def test_student_dashboard_grade_count_only_published_own(self):
+        from apps.grading.models import Grade
+        from apps.submissions.models import SubmissionVersion
+        submission = Submission.objects.create(assignment=self.published, student=self.student, latest_version_no=1, status="submitted")
+        version = SubmissionVersion.objects.create(submission=submission, version_no=1, original_name="a.txt",
+                                                    file_path="a.txt", file_size=1, sha256="a" * 64, submitted_at=timezone.now())
+        Grade.objects.create(version=version, graded_by=self.teacher, score=90, status="draft")
+        self.client.force_login(self.student)
+        response = self.client.get("/home/")
+        self.assertEqual(response.context["student_published_grade_count"], 0)
+        Grade.objects.filter(version=version).update(status="published", published_at=timezone.now())
+        response = self.client.get("/home/")
+        self.assertEqual(response.context["student_published_grade_count"], 1)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get("/home/").context["student_published_grade_count"], 0)
+
+    def test_teacher_dashboard_pending_appeal_and_grade_counts(self):
+        from apps.grading.models import Appeal, Grade
+        from apps.plagiarism.models import ReviewAppeal, ReviewDecision, SimilarityResult, TaskItem, PlagiarismTask
+        from apps.submissions.models import SubmissionVersion
+        submission = Submission.objects.create(assignment=self.published, student=self.student, latest_version_no=1, status="submitted")
+        version = SubmissionVersion.objects.create(submission=submission, version_no=1, original_name="a.txt",
+                                                    file_path="a.txt", file_size=1, sha256="a" * 64, submitted_at=timezone.now())
+        other_username = User.objects.create_user("dashboard_other_student")
+        CourseMember.objects.create(course=self.course, user=other_username)
+        other_sub = Submission.objects.create(assignment=self.published, student=other_username, latest_version_no=1, status="submitted")
+        other_version = SubmissionVersion.objects.create(submission=other_sub, version_no=1, original_name="b.txt",
+                                                          file_path="b.txt", file_size=1, sha256="b" * 64, submitted_at=timezone.now())
+        grade = Grade.objects.create(version=version, graded_by=self.teacher, score=88, status="draft")
+        Appeal.objects.create(grade=grade, reason="理由", original_score=88)
+        task = PlagiarismTask.objects.create(assignment=self.published, created_by=self.teacher, status="completed")
+        item = TaskItem.objects.create(task=task, version=version)
+        other_item = TaskItem.objects.create(task=task, version=other_version)
+        result = SimilarityResult.objects.create(task=task, left=item, right=other_item, score=0.95)
+        decision = ReviewDecision.objects.create(result=result, version=version, reviewer=self.teacher,
+                                                 status="confirmed", treatment="resubmit", reason="r")
+        ReviewAppeal.objects.create(decision=decision, reason="申诉")
+        self.client.force_login(self.teacher)
+        response = self.client.get("/home/")
+        self.assertEqual(response.context["teacher_pending_grade_count"], 1)
+        self.assertEqual(response.context["teacher_pending_appeal_count"], 1)
+        self.assertEqual(response.context["teacher_pending_review_appeal_count"], 1)
+        self.assertContains(response, "待批改（草稿成绩）")
+
+    def test_dashboard_counts_do_not_leak_between_teachers(self):
+        other_teacher = User.objects.create_user("dashboard_other_teacher")
+        UserProfile.objects.create(user=other_teacher, role="teacher", display_name="另一教师")
+        other_course = Course.objects.create(code="DASH2", name="别人的课", semester="2026", teacher=other_teacher)
+        Assignment.objects.create(course=other_course, created_by=other_teacher, title="别人的作业",
+                                  status="published", deadline=timezone.now() + timedelta(days=1))
+        self.client.force_login(self.teacher)
+        response = self.client.get("/home/")
+        self.assertEqual(response.context["teacher_pending_grade_count"], 0)
+        self.assertNotContains(response, "别人的作业")

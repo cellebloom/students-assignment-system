@@ -165,6 +165,45 @@ class CourseMemberApiTests(BaseCourseTestCase):
             ).exists()
         )
 
+    def test_teacher_adds_student_by_username(self):
+        self.client.force_authenticate(self.teacher)
+        response = self.client.post(
+            self.members_url(), {"username": "s_outsider", "member_role": "assistant"}, format="json"
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        data = response.json()["data"]
+        self.assertEqual(data["user_id"], self.outsider.pk)
+        self.assertEqual(data["member_role"], "assistant")
+        self.assertNotIn("password", data)
+        self.assertNotIn("email", data)
+
+    def test_adding_unknown_username_is_404(self):
+        self.client.force_authenticate(self.teacher)
+        response = self.client.post(
+            self.members_url(), {"username": "no_such_account", "member_role": "student"}, format="json"
+        )
+        self.assertEqual(response.status_code, 404, response.content)
+        self.assertEqual(CourseMember.objects.filter(course=self.course).count(), 1)
+
+    def test_removed_member_is_restored_by_username_without_duplicate(self):
+        self.client.force_authenticate(self.teacher)
+        self.client.delete(self.members_url() + "%d/" % self.student.pk)
+        before = CourseMember.objects.filter(course=self.course, user=self.student).count()
+        response = self.client.post(
+            self.members_url(), {"username": "s_member", "member_role": "student"}, format="json"
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(CourseMember.objects.filter(course=self.course, user=self.student).count(), before)
+        member = CourseMember.objects.get(course=self.course, user=self.student)
+        self.assertEqual(member.status, MemberStatus.ACTIVE)
+        self.assertTrue(OperationLog.objects.filter(action="member.restore").exists())
+
+    def test_member_payload_requires_user_id_or_username(self):
+        self.client.force_authenticate(self.teacher)
+        response = self.client.post(self.members_url(), {"member_role": "student"}, format="json")
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn("non_field_errors", response.json()["error"]["fields"])
+
     def test_adding_same_member_twice_conflicts(self):
         self.client.force_authenticate(self.teacher)
         response = self.client.post(
@@ -456,3 +495,20 @@ class CoursePageRenderTests(BaseCourseTestCase):
         self.client.force_login(self.outsider)
         body = self.client.get("/courses/").content.decode("utf-8")
         self.assertIn("暂无课程", body)
+
+    def test_course_code_help_mentions_semester_uniqueness(self):
+        self.client.force_login(self.teacher)
+        body = self.client.get("/courses/").content.decode("utf-8")
+        self.assertIn("同一学期内唯一", body)
+        self.assertNotIn("全校唯一", body)
+
+    def test_member_form_uses_username_and_removed_rows_offer_restore(self):
+        from pathlib import Path
+        from django.conf import settings
+        self.client.force_login(self.teacher)
+        body = self.client.get("/courses/%d/" % self.course.pk).content.decode("utf-8")
+        self.assertIn('id="member-username"', body)
+        self.assertNotIn('id="member-user-id"', body)
+        script = (Path(settings.BASE_DIR) / "static" / "js" / "course_detail.js").read_text(encoding="utf-8")
+        self.assertIn("btn-restore-member", script)
+        self.assertIn("confirm(", script)

@@ -81,6 +81,8 @@ def review_page(request, result_id):
             "version": item.version, "name": get_display_name(item.version.submission.student),
             "decision": decision,
             "has_zero_grade": item.version_id in zero_versions,
+            "is_history": item.scope == item.Scope.HISTORY,
+            "semester": item.version.submission.assignment.course.semester,
         })
     return render(request, "plagiarism/review.html", {"result": result, "assignment": result.task.assignment,
                   "participants": participants, "treatments": ACTIVE_TREATMENT_CHOICES,

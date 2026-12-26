@@ -8,8 +8,12 @@
 <div class="row g-3">
 {% for item in participants %}
 <div class="col-md-6"><section class="card mb-3"><div class="card-body">
-<h5>{{ item.name }} · v{{ item.version.version_no }}</h5>
-<p>{{ item.version.original_name }}</p>
+<h5>{{ item.name }} · v{{ item.version.version_no }}
+{% if item.is_history %}<span class="badge text-bg-secondary">往年提交</span>{% endif %}</h5>
+<p>{{ item.version.original_name }}{% if item.is_history %} · {{ item.semester }}{% endif %}</p>
+{% if item.is_history %}
+<p class="small text-muted mt-3">往年提交只作为历史证据，不能在本学期复核或处理。</p>
+{% else %}
 {% with decision=item.decision %}
 {% if decision.status == 'confirmed' %}<span class="badge bg-danger">已认定抄袭</span>
 {% elif decision.status == 'dismissed' %}<span class="badge bg-success">排除嫌疑</span>
@@ -91,6 +95,7 @@
 {% empty %}<p class="text-muted">暂无申诉</p>{% endfor %}
 {% endif %}
 {% endwith %}
+{% endif %}
 </div></section></div>
 {% endfor %}
 </div>

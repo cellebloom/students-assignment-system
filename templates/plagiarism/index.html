@@ -9,6 +9,7 @@
     <p>{{ assignment.course.name }} · {{ assignment.title }}</p>
   </div>
   <a class="btn btn-outline-primary" href="{% url 'assignment-detail' assignment.pk %}">返回作业详情</a>
+  <a class="btn btn-outline-secondary" href="{% url 'web-compare-page' assignment.pk %}">网上比对</a>
 </div>
 <section class="card mb-3">
   <div class="card-body">
@@ -19,6 +20,10 @@
         <input id="threshold" class="form-control" type="number" value="80" min="0" max="100" step="1" required>
       </div>
       <button id="run-check" type="button" class="btn btn-primary" {% if assignment.status == 'draft' %}disabled{% endif %}>新建并执行查重</button>
+      <div class="form-check ms-2 mb-1">
+        <input class="form-check-input" type="checkbox" id="include-history">
+        <label class="form-check-label" for="include-history">同时与往年同课程作业比对</label>
+      </div>
     </div>
     {% if assignment.exact_match_treatment %}<p class="small text-muted mt-2 mb-0">全文相同会自动{{ assignment.get_exact_match_treatment_display }}。</p>{% endif %}
     {% if assignment.status == 'draft' %}<p class="text-muted mt-2 mb-0">发布作业后可执行查重。</p>{% endif %}
