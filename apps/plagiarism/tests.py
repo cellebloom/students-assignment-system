@@ -13,7 +13,7 @@ from apps.submissions.models import Submission, SubmissionVersion
 from config.api import BusinessError, ConflictError, PermissionError
 
 from .engine import extract_text, fragment_excerpt, matching_fragments, similarities, tokenize
-from .models import SimilarityResult
+from .models import PlagiarismTask, SimilarityResult, TaskItem
 from .services import create_task, run_task
 from .urls import report
 
@@ -222,3 +222,218 @@ class WorkflowTests(TestCase):
         self.client.force_login(self.student)
         self.assertEqual(self.client.get(path).status_code, 403)
         self.assertEqual(self.client.get(f"/api/v1/plagiarism-tasks/{old.pk}/").status_code, 403)
+
+
+class ExecutionOwnershipTests(TestCase):
+    """Phase 2.1 (P-A): lease-based execution ownership for plagiarism tasks.
+
+    Invariant under test: an obsolete worker (one whose token was replaced by a
+    newer claim) must never write task state, results, or derived data.
+    """
+
+    def setUp(self):
+        self.teacher = User.objects.create_user("lease_teacher")
+        self.student = User.objects.create_user("lease_student")
+        self.course = Course.objects.create(code="LEASE", name="课程", teacher=self.teacher, semester="1")
+        self.assignment = Assignment.objects.create(
+            course=self.course, created_by=self.teacher, title="作业",
+            deadline=timezone.now() + timedelta(days=1), status="published",
+        )
+        for user in [self.student, User.objects.create_user("lease_student2")]:
+            sub = Submission.objects.create(assignment=self.assignment, student=user, latest_version_no=1)
+            SubmissionVersion.objects.create(
+                submission=sub, version_no=1, original_name="a.txt", file_path="a.txt",
+                file_size=12, sha256="a" * 64, submitted_at=timezone.now(),
+            )
+
+    def _stale_running_task(self, minutes_ago=31):
+        task = create_task(self.teacher, self.assignment, 0.8)
+        PlagiarismTask.objects.filter(pk=task.pk).update(
+            status="running", execution_token="token-A",
+            started_at=timezone.now() - timedelta(minutes=minutes_ago),
+        )
+        task.refresh_from_db()
+        return task
+
+    def test_claim_sets_execution_token_and_started_at(self):
+        task = create_task(self.teacher, self.assignment, 0.8)
+        with patch("apps.plagiarism.services.absolute_file_path", return_value="a.txt"), \
+             patch("apps.plagiarism.services.extract_text", return_value="数据库事务保证一致性"):
+            run_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "completed")
+        self.assertNotEqual(task.execution_token, "")
+        self.assertIsNotNone(task.started_at)
+
+    def test_stale_running_task_is_reclaimed_and_completed(self):
+        task = self._stale_running_task()
+        with patch("apps.plagiarism.services.absolute_file_path", return_value="a.txt"), \
+             patch("apps.plagiarism.services.extract_text", return_value="数据库事务保证一致性"):
+            run_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "completed")
+        self.assertNotEqual(task.execution_token, "token-A")
+
+    def test_recent_running_task_is_not_reclaimed(self):
+        task = self._stale_running_task(minutes_ago=1)
+        with self.assertRaises(ConflictError):
+            run_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "running")
+        self.assertEqual(task.execution_token, "token-A")
+
+    def test_legacy_running_task_without_started_at_is_reclaimed(self):
+        task = create_task(self.teacher, self.assignment, 0.8)
+        PlagiarismTask.objects.filter(pk=task.pk).update(status="running", execution_token="token-A")
+        with patch("apps.plagiarism.services.absolute_file_path", return_value="a.txt"), \
+             patch("apps.plagiarism.services.extract_text", return_value="数据库事务保证一致性"):
+            run_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "completed")
+
+    def test_completed_task_never_reclaimed(self):
+        task = create_task(self.teacher, self.assignment, 0.8)
+        with patch("apps.plagiarism.services.absolute_file_path", return_value="a.txt"), \
+             patch("apps.plagiarism.services.extract_text", return_value="数据库事务保证一致性"):
+            run_task(self.teacher, task)
+        token = task.refresh_from_db() or task.execution_token
+        with self.assertRaises(ConflictError):
+            run_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "completed")
+        self.assertEqual(task.execution_token, token)
+
+    def test_obsolete_worker_cannot_commit_or_write_derived_data(self):
+        """Core invariant: after takeover, the old worker must not write anything."""
+        task = self._stale_running_task(minutes_ago=31)
+        item_ids = list(task.items.values_list("pk", flat=True))
+        version_ids = list(SubmissionVersion.objects.values_list("pk", flat=True))
+
+        def usurp_then_return_old_token(task_pk, new_token):
+            # Worker B claims the task (simulating takeover) mid-execution.
+            PlagiarismTask.objects.filter(pk=task_pk).update(
+                execution_token=new_token, started_at=timezone.now(),
+            )
+
+        def extract_side_effect(path):
+            # Simulate worker A still running while B takes over with a new token.
+            usurp_then_return_old_token(task.pk, "token-B")
+            return "数据库事务保证一致性"
+
+        with patch("apps.plagiarism.services.absolute_file_path", return_value="a.txt"), \
+             patch("apps.plagiarism.services.extract_text", side_effect=extract_side_effect), \
+             self.assertRaises(ConflictError):
+            # The obsolete worker aborts with 409 semantics once it reaches the
+            # token-guarded commit; nothing it computed may touch the database.
+            run_task(self.teacher, task)
+
+        task.refresh_from_db()
+        # The takeover owner's token survives; A's commit was refused.
+        self.assertEqual(task.execution_token, "token-B")
+        self.assertEqual(task.status, "running")
+        self.assertEqual(SimilarityResult.objects.filter(task=task).count(), 0)
+        for item in TaskItem.objects.filter(pk__in=item_ids):
+            self.assertEqual(item.status, "pending")
+        for version in SubmissionVersion.objects.filter(pk__in=version_ids):
+            self.assertIsNone(version.extracted_text)
+            self.assertEqual(version.parse_status, "pending")
+
+    def test_obsolete_worker_failure_path_is_inert(self):
+        task = self._stale_running_task(minutes_ago=31)
+        error_before = task.error
+
+        def extract_side_effect(path):
+            # First item parses fine; takeover happens before the second item,
+            # whose extraction then fails — driving worker A into its failure path.
+            if not extract_side_effect.called:
+                extract_side_effect.called = True
+                return "数据库事务保证一致性"
+            PlagiarismTask.objects.filter(pk=task.pk).update(
+                execution_token="token-B", started_at=timezone.now(),
+            )
+            raise ValueError("boom during obsolete run")
+
+        extract_side_effect.called = False
+
+        with patch("apps.plagiarism.services.absolute_file_path", return_value="a.txt"), \
+             patch("apps.plagiarism.services.extract_text", side_effect=extract_side_effect), \
+             self.assertRaises(ConflictError):
+            run_task(self.teacher, task)
+
+        task.refresh_from_db()
+        self.assertEqual(task.execution_token, "token-B")
+        self.assertEqual(task.status, "running")
+        self.assertEqual(task.error, error_before)
+        self.assertEqual(TaskItem.objects.filter(task=task, status="failed").count(), 0)
+
+    def test_failure_path_still_caches_successful_extractions(self):
+        task = create_task(self.teacher, self.assignment, 0.8)
+        texts = iter(["数据库事务保证一致性", None])
+
+        def extract_side_effect(_path):
+            value = next(texts)
+            if value is None:
+                raise ValueError("second file broken")
+            return value
+
+        with patch("apps.plagiarism.services.absolute_file_path", return_value="a.txt"), \
+             patch("apps.plagiarism.services.extract_text", side_effect=extract_side_effect):
+            run_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "failed")
+        cached = SubmissionVersion.objects.filter(extracted_text="数据库事务保证一致性")
+        self.assertEqual(cached.count(), 1)
+        self.assertEqual(cached.get().parse_status, "success")
+        self.assertEqual(
+            SubmissionVersion.objects.filter(parse_status="failed").count(), 1,
+        )
+
+    def test_recovery_does_not_touch_other_tasks(self):
+        stuck = self._stale_running_task()
+        other = create_task(self.teacher, self.assignment, 0.9)
+        PlagiarismTask.objects.filter(pk=other.pk).update(status="completed")
+        with patch("apps.plagiarism.services.absolute_file_path", return_value="a.txt"), \
+             patch("apps.plagiarism.services.extract_text", return_value="数据库事务保证一致性"):
+            run_task(self.teacher, stuck)
+        other.refresh_from_db()
+        self.assertEqual(other.status, "completed")
+        stuck.refresh_from_db()
+        self.assertEqual(stuck.status, "completed")
+
+    def test_failure_cleanup_db_error_rolls_back_together(self):
+        task = create_task(self.teacher, self.assignment, 0.8)
+        calls = {"n": 0}
+
+        def extract_side_effect(_path):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return "数据库事务保证一致性"
+            raise ValueError("second file broken")
+
+        real_save = PlagiarismTask.save
+
+        def failing_save(self_obj, *args, **kwargs):
+            # Simulate the database failing exactly when the failure state is
+            # being persisted; everything else in the transaction must roll back.
+            if self_obj.status == "failed":
+                raise RuntimeError("database down")
+            return real_save(self_obj, *args, **kwargs)
+
+        with patch("apps.plagiarism.services.absolute_file_path", return_value="a.txt"), \
+             patch("apps.plagiarism.services.extract_text", side_effect=extract_side_effect), \
+             patch.object(PlagiarismTask, "save", failing_save):
+            with self.assertRaises(RuntimeError):
+                run_task(self.teacher, task)
+        task.refresh_from_db()
+        # The atomic failure transaction rolled back: still running, no partial writes.
+        self.assertEqual(task.status, "running")
+        self.assertEqual(TaskItem.objects.filter(task=task, status="failed").count(), 0)
+
+    def test_stale_worker_conflict_returns_409_and_task_not_failed(self):
+        task = self._stale_running_task(minutes_ago=1)
+        self.client.force_login(self.teacher)
+        response = self.client.post(f"/api/v1/plagiarism-tasks/{task.pk}/run/")
+        self.assertEqual(response.status_code, 409, response.content)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "running")
+        self.assertNotEqual(task.error, "计算失败，请检查服务日志后新建任务重试")

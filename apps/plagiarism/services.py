@@ -1,9 +1,10 @@
 import logging
 import math
+import uuid
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -20,6 +21,145 @@ from .models import PlagiarismTask, SimilarityResult, TaskItem
 from .review import decide
 
 logger = logging.getLogger(__name__)
+
+# A running claim older than this may be taken over by a new execution. The
+# threshold only controls how soon a stale claim is retried; correctness is
+# guaranteed by the execution_token check, never by elapsed time.
+STALE_RUNNING_MINUTES = 30
+
+
+class StaleWorkerConflict(Exception):
+    """An obsolete worker tried to finalize a task now owned by a newer claim."""
+
+
+def _claim_stale_task(model, task_pk):
+    """Atomically take over a running claim that started before the cutoff.
+
+    Returns True when this request became the owner (the task is now pending
+    again, ready for the normal claim step). Legacy rows without started_at
+    (created before migration 0005) are also reclaimable.
+    """
+    cutoff = timezone.now() - timedelta(minutes=STALE_RUNNING_MINUTES)
+    stale = model.objects.filter(pk=task_pk).filter(
+        Q(status="running") & (Q(started_at__isnull=True) | Q(started_at__lt=cutoff)),
+    )
+    return bool(stale.update(status=_pending_value(model)))
+
+
+def _claim_task(model, task_pk):
+    """Atomically claim a task for execution.
+
+    Returns the execution token when this request becomes the owner; raises
+    ConflictError otherwise. A stale running claim (crashed worker) is first
+    reset to pending inside the same atomic conditional update path, so a
+    genuinely interrupted task becomes runnable again.
+    """
+    token = uuid.uuid4().hex
+    claimed = model.objects.filter(pk=task_pk, status=_pending_value(model)).update(
+        status=_running_value(model), execution_token=token, started_at=timezone.now(),
+    )
+    if claimed:
+        return token
+    if _claim_stale_task(model, task_pk):
+        claimed = model.objects.filter(pk=task_pk, status=_pending_value(model)).update(
+            status=_running_value(model), execution_token=token, started_at=timezone.now(),
+        )
+        if claimed:
+            logger.warning("Reclaimed stale running task %s with a new execution token.", task_pk)
+            return token
+    raise ConflictError("任务已执行或正在执行，请新建任务重试")
+
+
+def _pending_value(model):
+    return model.Status.PENDING if hasattr(model, "Status") else "pending"
+
+
+def _running_value(model):
+    return model.Status.RUNNING if hasattr(model, "Status") else "running"
+
+
+def run_task(actor, task):
+    ensure_course_teacher(actor, task.assignment.course)
+    token = _claim_task(PlagiarismTask, task.pk)
+    valid, texts = [], []
+    # In-memory buffers: nothing derived is written until the token-guarded
+    # final transaction, so an obsolete worker can never touch the database.
+    item_updates = []
+    version_updates = []
+    try:
+        for item in task.items.select_related("version"):
+            try:
+                text = extract_text(absolute_file_path(item.version))
+                if not tokenize(text):
+                    raise ValueError("没有可比较的有效词语")
+                item.status = "success"
+                version_updates.append({"pk": item.version_id, "extracted_text": text, "parse_status": "success"})
+                valid.append(item)
+                texts.append(text)
+            except Exception:
+                logger.warning("Text extraction failed for task=%s item=%s", task.pk, item.pk)
+                item.status = "failed"
+                item.error = "解析失败：请检查格式、编码、文件完整性及查重限制"
+                version_updates.append({"pk": item.version_id, "extracted_text": None, "parse_status": "failed"})
+            item_updates.append({"pk": item.pk, "status": item.status, "error": item.error})
+        current = [i for i, item in enumerate(valid) if item.scope == TaskItem.Scope.CURRENT]
+        history = [i for i, item in enumerate(valid) if item.scope == TaskItem.Scope.HISTORY]
+        if len(current) < 2:
+            raise ValueError("成功解析的学生提交不足2份")
+        scores = similarities(texts) if texts else None
+        results, exact_pairs = [], []
+        for i in current:
+            for j in range(i + 1, len(valid)):
+                left_item, right_item = valid[i], valid[j]
+                identical = texts[i] == texts[j]
+                score = 1.0 if identical else float(max(0, min(1, scores[i, j])))
+                result = SimilarityResult(task=task, left=left_item, right=right_item, score=score)
+                results.append(result)
+                # Automatic exact-match policy applies to current-vs-current only:
+                # a match against a previous year is evidence for the teacher,
+                # not an automatic penalty in this semester.
+                if identical and right_item.scope == TaskItem.Scope.CURRENT:
+                    exact_pairs.append(result)
+        with transaction.atomic():
+            guarded = PlagiarismTask.objects.select_for_update().get(pk=task.pk)
+            if guarded.execution_token != token or guarded.status != "running":
+                raise StaleWorkerConflict()
+            _flush_version_updates(version_updates)
+            for row in item_updates:
+                TaskItem.objects.filter(pk=row["pk"]).update(status=row["status"], error=row["error"])
+            SimilarityResult.objects.bulk_create(results)
+            task.status = "completed"
+            task.save(update_fields=["status"])
+            if exact_pairs:
+                apply_exact_match_policy(actor, task.assignment, exact_pairs)
+    except StaleWorkerConflict:
+        logger.warning("Obsolete worker aborted for task %s; results discarded.", task.pk)
+        raise ConflictError("任务已被重新接管，本次执行结果已丢弃")
+    except Exception:
+        logger.exception("Plagiarism task failed: %s", task.pk)
+        try:
+            with transaction.atomic():
+                guarded = PlagiarismTask.objects.select_for_update().get(pk=task.pk)
+                if guarded.execution_token != token or guarded.status != "running":
+                    raise StaleWorkerConflict()
+                _flush_version_updates(version_updates)
+                for row in item_updates:
+                    TaskItem.objects.filter(pk=row["pk"]).update(status=row["status"], error=row["error"])
+                task.status = "failed"
+                task.error = "成功解析的学生提交不足2份" if len(valid) < 2 else "计算失败，请检查服务日志后新建任务重试"
+                task.save(update_fields=["status", "error"])
+        except StaleWorkerConflict:
+            logger.warning("Obsolete worker aborted for task %s; failure state discarded.", task.pk)
+            raise ConflictError("任务已被重新接管，本次执行结果已丢弃")
+    return task
+
+
+def _flush_version_updates(version_updates):
+    """Persist buffered parse results (cache + status) for this execution."""
+    for row in version_updates:
+        SubmissionVersion.objects.filter(pk=row["pk"]).update(
+            extracted_text=row["extracted_text"], parse_status=row["parse_status"],
+        )
 
 
 @transaction.atomic
@@ -87,59 +227,6 @@ def historical_versions(assignment):
         seen.add(key)
         versions.append(version)
     return versions[:100]
-
-
-def run_task(actor, task):
-    ensure_course_teacher(actor, task.assignment.course)
-    if not PlagiarismTask.objects.filter(pk=task.pk, status="pending").update(status="running"):
-        raise ConflictError("任务已执行或正在执行，请新建任务重试")
-    valid, texts = [], []
-    try:
-        for item in task.items.select_related("version"):
-            try:
-                text = extract_text(absolute_file_path(item.version))
-                if not tokenize(text):
-                    raise ValueError("没有可比较的有效词语")
-                item.status = "success"
-                SubmissionVersion.objects.filter(pk=item.version_id).update(extracted_text=text, parse_status="success")
-                valid.append(item)
-                texts.append(text)
-            except Exception:
-                logger.warning("Text extraction failed for task=%s item=%s", task.pk, item.pk)
-                item.status = "failed"
-                item.error = "解析失败：请检查格式、编码、文件完整性及查重限制"
-                SubmissionVersion.objects.filter(pk=item.version_id).update(parse_status="failed", extracted_text=None)
-            item.save(update_fields=["status", "error"])
-        current = [i for i, item in enumerate(valid) if item.scope == TaskItem.Scope.CURRENT]
-        history = [i for i, item in enumerate(valid) if item.scope == TaskItem.Scope.HISTORY]
-        if len(current) < 2:
-            raise ValueError("成功解析的学生提交不足2份")
-        scores = similarities(texts) if texts else None
-        results, exact_pairs = [], []
-        for i in current:
-            for j in range(i + 1, len(valid)):
-                left_item, right_item = valid[i], valid[j]
-                identical = texts[i] == texts[j]
-                score = 1.0 if identical else float(max(0, min(1, scores[i, j])))
-                result = SimilarityResult(task=task, left=left_item, right=right_item, score=score)
-                results.append(result)
-                # Automatic exact-match policy applies to current-vs-current only:
-                # a match against a previous year is evidence for the teacher,
-                # not an automatic penalty in this semester.
-                if identical and right_item.scope == TaskItem.Scope.CURRENT:
-                    exact_pairs.append(result)
-        with transaction.atomic():
-            SimilarityResult.objects.bulk_create(results)
-            task.status = "completed"
-            task.save(update_fields=["status"])
-            if exact_pairs:
-                apply_exact_match_policy(actor, task.assignment, exact_pairs)
-    except Exception:
-        logger.exception("Plagiarism task failed: %s", task.pk)
-        task.status = "failed"
-        task.error = "成功解析的学生提交不足2份" if len(valid) < 2 else "计算失败，请检查服务日志后新建任务重试"
-        task.save(update_fields=["status", "error"])
-    return task
 
 
 def apply_exact_match_policy(actor, assignment, exact_pairs):

@@ -18,6 +18,7 @@ from apps.plagiarism.models import (
     WebCompareHit,
     WebCompareTask,
 )
+from config.api import ConflictError
 from apps.plagiarism.services import create_task, historical_versions, run_task
 from apps.plagiarism.webcompare import create_web_task, run_web_task
 from apps.submissions.models import Submission, SubmissionVersion
@@ -383,3 +384,96 @@ class WebCompareTests(TestCase):
         self.assertEqual(data["hit_count"], 0)
         self.assertEqual(data["hits"], [])
         self.assertEqual(data["sources"], [])
+
+    # ---- P-A: execution ownership ----
+    def _stale_running_web_task(self, minutes_ago=31):
+        task = create_web_task(self.teacher, self.version, 0.5)
+        WebCompareTask.objects.filter(pk=task.pk).update(
+            status="running", execution_token="token-A",
+            started_at=timezone.now() - timedelta(minutes=minutes_ago),
+        )
+        task.refresh_from_db()
+        return task
+
+    def test_web_claim_sets_token_and_started_at(self):
+        task = create_web_task(self.teacher, self.version, 0.5)
+        with patch("apps.plagiarism.webcompare.search", return_value=[]):
+            run_web_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertNotEqual(task.execution_token, "")
+        self.assertIsNotNone(task.started_at)
+
+    def test_web_stale_running_task_is_reclaimed(self):
+        task = self._stale_running_web_task()
+        with patch("apps.plagiarism.webcompare.search", return_value=[]):
+            run_web_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "completed")
+        self.assertNotEqual(task.execution_token, "token-A")
+
+    def test_web_recent_running_task_is_not_reclaimed(self):
+        task = self._stale_running_web_task(minutes_ago=1)
+        with self.assertRaises(ConflictError):
+            run_web_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "running")
+        self.assertEqual(task.execution_token, "token-A")
+
+    def test_web_legacy_running_task_without_started_at_is_reclaimed(self):
+        task = create_web_task(self.teacher, self.version, 0.5)
+        WebCompareTask.objects.filter(pk=task.pk).update(status="running", execution_token="token-A")
+        with patch("apps.plagiarism.webcompare.search", return_value=[]):
+            run_web_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "completed")
+
+    def test_web_obsolete_worker_cannot_commit(self):
+        task = self._stale_running_web_task(minutes_ago=31)
+
+        def search_side_effect(_sentence):
+            WebCompareTask.objects.filter(pk=task.pk).update(
+                execution_token="token-B", started_at=timezone.now(),
+            )
+            return []
+
+        with patch("apps.plagiarism.webcompare.search", side_effect=search_side_effect), \
+             self.assertRaises(ConflictError):
+            run_web_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.execution_token, "token-B")
+        self.assertEqual(task.status, "running")
+        self.assertEqual(WebCompareHit.objects.filter(task=task).count(), 0)
+        self.assertEqual(task.checked_sentences, 0)
+
+    def test_web_obsolete_worker_failure_path_is_inert(self):
+        task = self._stale_running_web_task(minutes_ago=31)
+        summary_before = task.summary
+
+        def search_side_effect(_sentence):
+            WebCompareTask.objects.filter(pk=task.pk).update(
+                execution_token="token-B", started_at=timezone.now(),
+            )
+            raise RuntimeError("boom during obsolete run")
+
+        with patch("apps.plagiarism.webcompare.search", side_effect=search_side_effect), \
+             self.assertRaises(ConflictError):
+            run_web_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.execution_token, "token-B")
+        self.assertEqual(task.status, "running")
+        self.assertEqual(task.summary, summary_before)
+        self.assertEqual(WebCompareHit.objects.filter(task=task).count(), 0)
+
+    def test_web_failure_path_still_caches_extraction(self):
+        self.version.extracted_text = ""
+        self.version.save(update_fields=["extracted_text"])
+        task = create_web_task(self.teacher, self.version, 0.5)
+        with patch("apps.plagiarism.webcompare.search", side_effect=RuntimeError("down")), \
+             patch("apps.plagiarism.webcompare.absolute_file_path", return_value="a.txt"), \
+             patch("apps.plagiarism.webcompare.extract_text", return_value="解析出的文本内容"):
+            run_web_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "failed")
+        self.version.refresh_from_db()
+        self.assertEqual(self.version.extracted_text, "解析出的文本内容")
+        self.assertEqual(self.version.parse_status, "success")

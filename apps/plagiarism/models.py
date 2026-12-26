@@ -11,6 +11,10 @@ class PlagiarismTask(models.Model):
     error = models.CharField(max_length=255, blank=True)
     algorithm = models.CharField(max_length=80, default="jieba-tfidf-cosine-v1")
     include_history = models.BooleanField(default=False)
+    # Execution ownership (P-A): the worker that holds execution_token owns the
+    # running task; a stale claim can be taken over only via an atomic UPDATE.
+    execution_token = models.CharField(max_length=64, blank=True, default="")
+    started_at = models.DateTimeField(null=True, blank=True)
 
 
 class TaskItem(models.Model):
@@ -99,6 +103,9 @@ class WebCompareTask(models.Model):
     error = models.CharField(max_length=255, blank=True)
     checked_sentences = models.IntegerField(default=0)
     summary = models.TextField(blank=True, default="")
+    # Execution ownership (P-A): same lease semantics as PlagiarismTask.
+    execution_token = models.CharField(max_length=64, blank=True, default="")
+    started_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-id"]
