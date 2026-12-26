@@ -11,6 +11,7 @@ import html
 import re
 import urllib.parse
 import urllib.request
+from urllib.parse import urlsplit, urlunsplit
 
 from django.conf import settings
 
@@ -21,6 +22,7 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 )
 MAX_QUERIES_PER_VERSION = 6
+ALLOWED_URL_SCHEMES = {"http", "https"}
 
 
 class WebSearchError(Exception):
@@ -31,8 +33,56 @@ def _clean(text: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", "", text or "")).strip()
 
 
+def safe_result_url(url) -> str | None:
+    """Return the URL when it is a syntactically valid http(s) URL, else None."""
+    if not isinstance(url, str):
+        return None
+    text = url.strip()
+    if not text or any(ch.isspace() for ch in text):
+        return None
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ALLOWED_URL_SCHEMES:
+        return None
+    if not parts.hostname:
+        return None
+    try:
+        parts.port
+    except ValueError:
+        return None
+    return text
+
+
+def normalize_url(url: str) -> str:
+    """Canonical grouping key for a source URL (scheme/host case, fragment, default port, trailing slash)."""
+    text = (url or "").strip()
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return text
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or "").lower()
+    if not host:
+        return text
+    netloc = host
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    default_port = (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
+    if port and not default_port:
+        netloc = f"{netloc}:{port}"
+    path = parts.path or "/"
+    if path != "/":
+        path = path.rstrip("/")
+    return urlunsplit((scheme, netloc, path, parts.query, ""))
+
+
 def _parse_360(page: str) -> list[dict]:
     results = []
+    seen = set()
     for block in re.split(r'<li[^>]*class="res-list[^"]*"', page)[1:]:
         block = block.split("</li>")[0]
         title_match = re.search(r'<h3[^>]*class="res-title"[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, re.S)
@@ -50,12 +100,17 @@ def _parse_360(page: str) -> list[dict]:
         snippet = _clean(snippet_match.group(1)) if snippet_match else ""
         if not snippet:
             continue
+        key = normalize_url(link)
+        if key in seen:
+            continue
+        seen.add(key)
         results.append({"title": title, "url": link, "snippet": snippet})
     return results
 
 
 def _parse_bing(page: str) -> list[dict]:
     results = []
+    seen = set()
     for block in re.split(r'<li class="b_algo"', page)[1:]:
         block = block.split("</li>")[0]
         title_match = re.search(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, re.S)
@@ -64,8 +119,14 @@ def _parse_bing(page: str) -> list[dict]:
         title = _clean(title_match.group(2))
         snippet_match = re.search(r'<p[^>]*class="[^"]*b_lineclamp[^"]*"[^>]*>(.*?)</p>', block, re.S)
         snippet = _clean(snippet_match.group(1)) if snippet_match else ""
-        if title and snippet:
-            results.append({"title": title, "url": html.unescape(title_match.group(1)), "snippet": snippet})
+        if not title or not snippet:
+            continue
+        link = html.unescape(title_match.group(1))
+        key = normalize_url(link)
+        if key in seen:
+            continue
+        seen.add(key)
+        results.append({"title": title, "url": link, "snippet": snippet})
     return results
 
 

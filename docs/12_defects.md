@@ -22,5 +22,9 @@
 |D09-18|停用账号登录返回 401 `INVALID_CREDENTIALS` 而非 SRS FR01 要求的「账号已停用，请联系管理员」|`LoginView` 在 `authenticate` 返回 None 后补充检测「账号存在、密码正确、is_active=False」，返回 403 `ACCOUNT_DISABLED`|已修复；新增测试 `test_disabled_account_cannot_login` 通过|
 |D09-19|NFR08 要求「执行操作后可在日志中检索到对应记录」，但缺少日志检索页面（仅 Django admin 数据库可查）|新增管理员只读 `/audit-logs/` 页面：分页、按关键词/动作/日期筛选，仅管理员可访问（非管理员 403），复用既有 `operation_log` 表，无 schema 变更|已修复；新增 6 项测试 + 真实 HTTP 验证通过|
 |D09-20|个人中心只能改密码，无法修改显示名称|新增 `POST /profile/display-name/`（仅本人）与表单，仅改 `user_profile.display_name`，含空值校验|已修复（可用性改进 C，无业务规则变化）；新增 3 项测试 + 真实 HTTP 验证通过|
+|D09-21|`normalize_url` 边界：userinfo（`user:pass@`）被剥离后不同 URL 可误合并；端口 0 被丢弃；IPv6 host 归一化丢失方括号（`https://[::1]/a` → `https://::1/a`）|第一阶段审查登记（低危），未修复。搜索结果 URL 实际极少含这些形态；修复需同时补测试|未关闭；第二阶段处理|
+|D09-22|`search()` 用子串判定搜索站（`"so.com" in url` / `"bing.com" in url`），自定义 `WEB_SEARCH_URL_TEMPLATE` 含类似域名（如 `evilso.com`）会被误判解析器|第一阶段审查登记（低危），未修复。默认配置行为正确|未关闭；建议改为 `urlsplit(url).hostname` 精确后缀匹配|
+|D09-23|`_run` 失败分支的 `WebCompareHit` 清理与任务保存未包事务，数据库不可用时报错但任务状态可能停留 running|第一阶段审查登记（低危），与 D09-07 同类；正常路径下已有 `failed` 双保险（运行时清理 + `web_report` 对 failed 返回空）|未关闭；后续与任务超时恢复一并处理|
+|D09-24|`create_web_task` 未校验学生是否仍在应交名单，已移出学生的历史最新有效版本仍可被教师建网上比对任务|第一阶段审查登记（低危/口径问题），未修复。与教师可查看已移出学生历史提交的既有行为一致|未关闭；如收紧需与查重入口统一口径|
 
 “已修复”仅对应所列证据，不表示所有场景均已验证。D09-06应优先于公开部署；D09-07不会自动消失，必须保留跟踪。

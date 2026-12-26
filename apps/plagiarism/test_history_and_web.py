@@ -226,3 +226,160 @@ class WebCompareTests(TestCase):
     def test_web_page_teacher_only(self):
         self.client.force_login(self.student)
         self.assertEqual(self.client.get(reverse("web-compare-page", args=[self.assignment.pk])).status_code, 403)
+
+    # ---- P2: task / submission version validation ----
+    def test_rejects_invalid_version(self):
+        self.version.is_valid = False
+        self.version.save(update_fields=["is_valid"])
+        with self.assertRaises(Exception):
+            create_web_task(self.teacher, self.version, 0.5)
+        self.assertEqual(WebCompareTask.objects.count(), 0)
+
+    def test_rejects_stale_version(self):
+        newer = SubmissionVersion.objects.create(
+            submission=self.version.submission, version_no=2, original_name="b.txt", file_path="b.txt",
+            file_size=1, sha256="d" * 64, submitted_at=timezone.now(), extracted_text="新版本内容",
+        )
+        self.version.submission.latest_version_no = 2
+        self.version.submission.save(update_fields=["latest_version_no"])
+        with self.assertRaises(Exception):
+            create_web_task(self.teacher, self.version, 0.5)
+        # The current latest valid version is accepted.
+        task = create_web_task(self.teacher, newer, 0.5)
+        self.assertEqual(task.version_id, newer.pk)
+
+    def test_rejects_version_from_another_assignment(self):
+        other_assignment = Assignment.objects.create(
+            course=self.course, created_by=self.teacher, title="另一个作业",
+            deadline=timezone.now() + timedelta(days=1), status="published",
+        )
+        other_sub = Submission.objects.create(assignment=other_assignment, student=self.student, latest_version_no=1)
+        other_version = SubmissionVersion.objects.create(
+            submission=other_sub, version_no=1, original_name="o.txt", file_path="o.txt",
+            file_size=1, sha256="e" * 64, submitted_at=timezone.now(),
+        )
+        self.client.force_login(self.teacher)
+        url = f"/api/v1/assignments/{self.assignment.pk}/web-compare/"
+        response = self.client.post(url, {"version_id": other_version.pk, "threshold": 0.5}, format="json")
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(WebCompareTask.objects.count(), 0)
+
+    def test_rejects_draft_assignment(self):
+        self.assignment.status = "draft"
+        self.assignment.save(update_fields=["status"])
+        with self.assertRaises(Exception):
+            create_web_task(self.teacher, self.version, 0.5)
+
+    # ---- P3: URL safety ----
+    def test_unsafe_urls_are_skipped_without_failing_task(self):
+        task = create_web_task(self.teacher, self.version, 0.5)
+        hits = [
+            {"title": "恶意链接", "url": "javascript:alert(1)", "snippet": "数据库事务具有原子性一致性和持久性"},
+            {"title": "数据链接", "url": "data:text/html,x", "snippet": "数据库事务具有原子性一致性和持久性"},
+            {"title": "空链接", "url": "", "snippet": "数据库事务具有原子性一致性和持久性"},
+            {"title": "正常来源", "url": "https://example.com/a", "snippet": "数据库事务具有原子性一致性隔离性和持久性"},
+        ]
+        with patch("apps.plagiarism.webcompare.search", return_value=hits):
+            task = run_web_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "completed")
+        self.assertIn("跳过", task.summary)
+        urls = list(WebCompareHit.objects.values_list("url", flat=True))
+        self.assertTrue(urls)
+        self.assertTrue(all(url.startswith("https://") for url in urls))
+
+    # ---- P4: failed task leaves no partial results ----
+    def test_failure_mid_run_leaves_no_hits(self):
+        task = create_web_task(self.teacher, self.version, 0.5)
+        calls = {"n": 0}
+        good = [{"title": "数据库事务", "url": "https://example.com/a", "snippet": "数据库事务具有原子性一致性和持久性"}]
+
+        def flaky(sentence):
+            calls["n"] += 1
+            if calls["n"] >= 2:
+                raise RuntimeError("network down")
+            return good
+
+        with patch("apps.plagiarism.webcompare.search", side_effect=flaky):
+            task = run_web_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "failed")
+        self.assertTrue(task.error)
+        self.assertEqual(WebCompareHit.objects.filter(task=task).count(), 0)
+
+    def test_failure_does_not_touch_other_tasks_hits(self):
+        first = create_web_task(self.teacher, self.version, 0.5)
+        good = [{"title": "数据库事务", "url": "https://example.com/a", "snippet": "数据库事务具有原子性一致性和持久性"}]
+        with patch("apps.plagiarism.webcompare.search", return_value=good):
+            run_web_task(self.teacher, first)
+        count_first = WebCompareHit.objects.filter(task=first).count()
+        second = create_web_task(self.teacher, self.version, 0.5)
+        with patch("apps.plagiarism.webcompare.search", side_effect=RuntimeError("down")):
+            run_web_task(self.teacher, second)
+        self.assertEqual(WebCompareHit.objects.filter(task=first).count(), count_first)
+        self.assertEqual(WebCompareHit.objects.filter(task=second).count(), 0)
+
+    # ---- P5/P6: aggregation and statistics ----
+    def test_same_url_hits_merge_into_one_source(self):
+        task = create_web_task(self.teacher, self.version, 0.5)
+        hits = [
+            {"title": "来源一", "url": "https://example.com/a", "snippet": "数据库事务具有原子性一致性隔离性和持久性"},
+            {"title": "来源一", "url": "https://example.com/a/", "snippet": "事务把多条操作视为一个整体，发生错误时回滚"},
+            {"title": "另一来源", "url": "https://example.org/b", "snippet": "数据库事务具有原子性一致性隔离性和持久性"},
+        ]
+        with patch("apps.plagiarism.webcompare.search", return_value=hits):
+            task = run_web_task(self.teacher, task)
+        from apps.plagiarism.webcompare import web_report
+        data = web_report(task)
+        self.assertEqual(data["hit_count"], WebCompareHit.objects.filter(task=task).count())
+        self.assertEqual(data["source_count"], 2)
+        self.assertLess(data["source_count"], data["hit_count"])
+        self.assertEqual(len(data["sources"]), 2)
+        merged = next(s for s in data["sources"] if "example.com/a" in s["url"])
+        self.assertGreaterEqual(len(merged["matches"]), 2)
+        self.assertTrue(all("sentence" in m and "score" in m for m in merged["matches"]))
+        # Every original title/snippet/url is preserved in the hit records.
+        self.assertEqual(
+            set(WebCompareHit.objects.filter(task=task).values_list("url", flat=True)),
+            {"https://example.com/a", "https://example.com/a/", "https://example.org/b"},
+        )
+
+    def test_report_statistics_fields(self):
+        task = create_web_task(self.teacher, self.version, 0.5)
+        hits = [{"title": "数据库事务", "url": "https://example.com/a",
+                 "snippet": "数据库事务具有原子性一致性隔离性和持久性"}]
+        with patch("apps.plagiarism.webcompare.search", return_value=hits):
+            task = run_web_task(self.teacher, task)
+        from apps.plagiarism.webcompare import web_report
+        data = web_report(task)
+        self.assertEqual(data["checked_sentences"], task.checked_sentences)
+        self.assertEqual(data["hit_count"], sum(1 for _ in data["hits"]))
+        self.assertEqual(data["source_count"], len(data["sources"]))
+        self.assertEqual(data["matched_sentence_count"], len({h["sentence"] for h in data["hits"]}))
+        self.assertGreater(data["max_score"], 0)
+        self.assertGreater(data["average_score"], 0)
+        self.assertLessEqual(data["average_score"], data["max_score"])
+        self.assertGreaterEqual(data["max_score"], data["average_score"])
+
+    def test_empty_report_statistics_are_zero(self):
+        task = create_web_task(self.teacher, self.version, 0.5)
+        with patch("apps.plagiarism.webcompare.search", return_value=[]):
+            run_web_task(self.teacher, task)
+        from apps.plagiarism.webcompare import web_report
+        data = web_report(task)
+        self.assertEqual(data["hit_count"], 0)
+        self.assertEqual(data["source_count"], 0)
+        self.assertEqual(data["matched_sentence_count"], 0)
+        self.assertEqual(data["max_score"], 0.0)
+        self.assertEqual(data["average_score"], 0.0)
+
+    def test_failed_task_report_has_no_hits(self):
+        task = create_web_task(self.teacher, self.version, 0.5)
+        with patch("apps.plagiarism.webcompare.search", side_effect=Exception("boom")):
+            run_web_task(self.teacher, task)
+        from apps.plagiarism.webcompare import web_report
+        data = web_report(task)
+        self.assertEqual(data["status"], "failed")
+        self.assertEqual(data["hit_count"], 0)
+        self.assertEqual(data["hits"], [])
+        self.assertEqual(data["sources"], [])

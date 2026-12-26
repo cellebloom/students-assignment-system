@@ -35,7 +35,7 @@
         <button id="run-web-compare" type="button" class="btn btn-primary" {% if not students or assignment.status == 'draft' %}disabled{% endif %}>开始网上比对</button>
       </div>
     </div>
-    <p class="small text-muted mt-2 mb-0">每个版本最多检索 6 个句子；搜索服务不可用或限流时任务会标记为失败并显示原因，不会显示成“没有相似”。</p>
+    <p class="small text-muted mt-2 mb-0">每个版本最多检索 6 个句子；搜索服务不可用或限流时任务会标记为失败并显示原因，不会显示成“没有相似”。结果按来源网址聚合，同一网址的多个命中合并为一个来源。</p>
   </div>
 </section>
 
@@ -65,5 +65,5 @@
 window.ASSIGNMENT_ID = {{ assignment.id }};
 window.WEB_TASK_ID = {{ selected.pk|default:"null" }};
 </script>
-<script src="{% static 'js/web_compare.js' %}?v=web-1"></script>
+<script src="{% static 'js/web_compare.js' %}?v=web-2"></script>
 {% endblock %}

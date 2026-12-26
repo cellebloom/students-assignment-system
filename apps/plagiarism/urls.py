@@ -167,7 +167,11 @@ class WebCompareCollection(APIView):
         version_id = request.data.get("version_id")
         if not version_id:
             raise BusinessError("请指定要检索的提交版本")
-        version = SubmissionVersion.objects.filter(pk=version_id, submission__assignment=assignment).first()
+        try:
+            version_pk = int(version_id)
+        except (TypeError, ValueError):
+            raise BusinessError("提交版本编号无效")
+        version = SubmissionVersion.objects.filter(pk=version_pk, submission__assignment=assignment).first()
         if version is None:
             raise BusinessError("该提交不存在或不属于当前作业")
         task = create_web_task(request.user, version, options.validated_data["threshold"])
