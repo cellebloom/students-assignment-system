@@ -3,6 +3,9 @@ from django.db import models
 
 
 class PlagiarismTask(models.Model):
+    class HistoryRange(models.TextChoices):
+        RECENT = "recent", "近 3 个学年"
+        ALL = "all", "全部历史"
     assignment = models.ForeignKey("assignments.Assignment", on_delete=models.PROTECT)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     threshold = models.FloatField(default=0.8)
@@ -11,6 +14,7 @@ class PlagiarismTask(models.Model):
     error = models.CharField(max_length=255, blank=True)
     algorithm = models.CharField(max_length=80, default="jieba-tfidf-cosine-v1")
     include_history = models.BooleanField(default=False)
+    history_range = models.CharField(max_length=8, choices=HistoryRange.choices, blank=True, default="")
     # Execution ownership (P-A): the worker that holds execution_token owns the
     # running task; a stale claim can be taken over only via an atomic UPDATE.
     execution_token = models.CharField(max_length=64, blank=True, default="")

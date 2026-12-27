@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import re
+
 from django.utils import timezone
 
 SPRING = "春"
@@ -32,3 +34,13 @@ def current_semester(today=None) -> str:
     day = today or timezone.localdate()
     season = AUTUMN if day.month >= 7 else SPRING
     return f"{day.year}{season}"
+
+
+def semester_order(value):
+    match = re.fullmatch(r"([0-9]{4})\s*([春秋])", value.strip())
+    if match:
+        return int(match[1]) * 2 + int(match[2] == AUTUMN)
+    match = re.fullmatch(r"([0-9]{4})-([0-9]{4})-([12])", value.strip())
+    if match and int(match[2]) == int(match[1]) + 1:
+        return int(match[1]) * 2 + 1 if match[3] == "1" else int(match[2]) * 2
+    return None

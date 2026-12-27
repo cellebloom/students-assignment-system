@@ -90,6 +90,22 @@ class CrossYearPlagiarismTests(TestCase):
         self.last_year.save(update_fields=["name", "code"])
         self.assertEqual(historical_versions(self.assignment), [])
 
+    def test_recent_history_uses_course_code_title_and_semester(self):
+        self.last_year.semester = "2021秋"
+        self.last_year.save(update_fields=["semester"])
+        self.assertEqual(historical_versions(self.assignment, "recent"), [])
+        self.assertEqual([v.pk for v in historical_versions(self.assignment, "all")], [self.old_version.pk])
+        self.old_assignment.title = "另一道作业"
+        self.old_assignment.save(update_fields=["title"])
+        self.assertEqual(historical_versions(self.assignment, "all"), [])
+
+    def test_teacher_sees_one_course_card_and_can_switch_semester(self):
+        self.client.force_login(self.teacher)
+        response = self.client.get(reverse("course-list"))
+        self.assertContains(response, "软件工程实践", count=1)
+        detail = self.client.get(reverse("course-detail", args=[self.this_year.pk]))
+        self.assertContains(detail, reverse("course-detail", args=[self.last_year.pk]))
+
     def test_history_versions_discovered(self):
         versions = historical_versions(self.assignment)
         self.assertEqual([v.pk for v in versions], [self.old_version.pk])

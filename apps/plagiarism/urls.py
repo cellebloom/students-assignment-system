@@ -18,6 +18,7 @@ from .webcompare import create_web_task, get_web_task_or_404, run_web_task, web_
 class Options(serializers.Serializer):
     threshold = serializers.FloatField(min_value=0, max_value=1, default=0.8)
     include_history = serializers.BooleanField(default=False)
+    history_range = serializers.ChoiceField(choices=PlagiarismTask.HistoryRange.choices, allow_blank=True, default="")
 
     def validate_threshold(self, value):
         if not math.isfinite(value):
@@ -41,17 +42,21 @@ def report(task):
             scope=item.scope,
             semester=course.semester,
             course=course.code,
+            assignment=v.submission.assignment.title,
         )
 
-    items = list(task.items.select_related("version__submission__student__profile",
-                                           "version__submission__assignment__course"))
+    permitted_items = task.items.filter(
+        version__submission__assignment__course__teacher_id=task.assignment.course.teacher_id,
+    )
+    items = list(permitted_items.select_related("version__submission__student__profile", "version__submission__assignment__course"))
     lookup = {i.pk: describe(i) for i in items}
-    all_results = list(task.results.select_related("left", "right").prefetch_related("decisions").order_by("-score", "id"))
+    all_results = list(task.results.filter(left__in=permitted_items, right__in=permitted_items)
+                       .select_related("left", "right").prefetch_related("decisions").order_by("-score", "id"))
     suspicious_results = [result for result in all_results if result.score >= task.threshold]
     current_results = [r for r in all_results if TaskItem.Scope.HISTORY not in (r.left.scope, r.right.scope)]
     history_suspicious = [r for r in suspicious_results if TaskItem.Scope.HISTORY in (r.left.scope, r.right.scope)]
     confirmed_versions = set(ReviewDecision.objects.filter(
-        version_id__in=[item.version_id for item in items], status=ReviewDecision.Status.CONFIRMED,
+        version_id__in=permitted_items.values("version_id"), status=ReviewDecision.Status.CONFIRMED,
     ).values_list("version_id", flat=True))
 
     def pair(result):
@@ -69,16 +74,23 @@ def report(task):
 
     current_items = [i for i in items if i.scope == TaskItem.Scope.CURRENT]
     history_items = [i for i in items if i.scope == TaskItem.Scope.HISTORY]
+    checked_pairs = len(all_results)
+    if task.history_range and task.status == "completed":
+        checked_pairs = len(current_results) + (
+            sum(item.status == "success" for item in current_items) *
+            sum(item.status == "success" for item in history_items)
+        )
     return dict(
         id=task.pk,
         status=task.status,
         threshold=task.threshold,
         error=task.error,
         include_history=task.include_history,
+        history_range=task.history_range,
         items=list(lookup.values()),
         current_count=len(current_items),
         history_count=len(history_items),
-        checked_pairs=len(all_results),
+        checked_pairs=checked_pairs,
         suspicious_count=sum(1 for r in current_results if r.score >= task.threshold),
         history_suspicious_count=len(history_suspicious),
         groups=similarity_groups(current_results, lookup, task.threshold, confirmed_versions),
@@ -107,6 +119,7 @@ class Collection(APIView):
             get_assignment_or_404(assignment_id),
             options.validated_data["threshold"],
             include_history=options.validated_data["include_history"],
+            history_range=options.validated_data["history_range"],
         )
         return success_response(report(task), 201, request)
 

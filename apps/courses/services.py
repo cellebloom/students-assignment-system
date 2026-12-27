@@ -36,15 +36,8 @@ def is_course_teacher(user, course: Course) -> bool:
 
 
 def related_courses(course: Course):
-    """Other semesters of the same course (same name or same code).
-
-    The same course is taught again in a later semester. Those rows are
-    separate Course records so historical submissions stay untouched, and a
-    cross-year plagiarism check can find them.
-    """
-    from django.db.models import Q
-
-    return Course.objects.filter(Q(name=course.name) | Q(code=course.code)).exclude(pk=course.pk).order_by("semester", "id")
+    """Find offerings of the same course code owned by the same teacher."""
+    return Course.objects.filter(code=course.code, teacher_id=course.teacher_id).exclude(pk=course.pk)
 
 
 def is_course_member(user, course: Course) -> bool:

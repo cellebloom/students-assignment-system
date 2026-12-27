@@ -11,7 +11,8 @@ from django.utils import timezone
 from apps.accounts.models import UserRole
 from apps.accounts.services import get_role
 from apps.assignments.models import EXACT_MATCH_RESUBMISSION_DAYS, ExactMatchTreatment
-from apps.courses.services import ensure_course_teacher
+from apps.courses.semesters import semester_order
+from apps.courses.services import ensure_course_teacher, related_courses
 from apps.submissions.models import SubmissionVersion
 from apps.submissions.services import absolute_file_path
 from config.api import BusinessError, ConflictError
@@ -87,7 +88,9 @@ def run_task(actor, task):
     item_updates = []
     version_updates = []
     try:
-        for item in task.items.select_related("version"):
+        for item in task.items.filter(
+            version__submission__assignment__course__teacher_id=task.assignment.course.teacher_id,
+        ).select_related("version").order_by("pk"):
             try:
                 text = extract_text(absolute_file_path(item.version))
                 if not tokenize(text):
@@ -104,15 +107,17 @@ def run_task(actor, task):
             item_updates.append({"pk": item.pk, "status": item.status, "error": item.error})
         current = [i for i, item in enumerate(valid) if item.scope == TaskItem.Scope.CURRENT]
         history = [i for i, item in enumerate(valid) if item.scope == TaskItem.Scope.HISTORY]
-        if len(current) < 2:
-            raise ValueError("成功解析的学生提交不足2份")
-        scores = similarities(texts) if texts else None
+        if not current or (len(current) < 2 and not (task.history_range and history)):
+            raise ValueError("成功解析的可比较提交不足2份")
+        scores = similarities(texts, current)
         results, exact_pairs = [], []
-        for i in current:
-            for j in range(i + 1, len(valid)):
+        for row, i in enumerate(current):
+            for j in current[row + 1:] + history:
                 left_item, right_item = valid[i], valid[j]
                 identical = texts[i] == texts[j]
-                score = 1.0 if identical else float(max(0, min(1, scores[i, j])))
+                score = 1.0 if identical else float(max(0, min(1, scores[row, j])))
+                if task.history_range and right_item.scope == TaskItem.Scope.HISTORY and score < task.threshold:
+                    continue
                 result = SimilarityResult(task=task, left=left_item, right=right_item, score=score)
                 results.append(result)
                 # Automatic exact-match policy applies to current-vs-current only:
@@ -146,7 +151,7 @@ def run_task(actor, task):
                 for row in item_updates:
                     TaskItem.objects.filter(pk=row["pk"]).update(status=row["status"], error=row["error"])
                 task.status = "failed"
-                task.error = "成功解析的学生提交不足2份" if len(valid) < 2 else "计算失败，请检查服务日志后新建任务重试"
+                task.error = "成功解析的可比较提交不足2份" if len(valid) < 2 else "计算失败，请检查服务日志后新建任务重试"
                 task.save(update_fields=["status", "error"])
         except StaleWorkerConflict:
             logger.warning("Obsolete worker aborted for task %s; failure state discarded.", task.pk)
@@ -163,7 +168,7 @@ def _flush_version_updates(version_updates):
 
 
 @transaction.atomic
-def create_task(actor, assignment, threshold, include_history=False):
+def create_task(actor, assignment, threshold, include_history=False, history_range=""):
     ensure_course_teacher(actor, assignment.course)
     if not isinstance(threshold, (int, float)) or not math.isfinite(threshold) or not 0 <= threshold <= 1:
         raise BusinessError("阈值必须是0到1之间的有限数值")
@@ -174,33 +179,37 @@ def create_task(actor, assignment, threshold, include_history=False):
             submission__assignment=assignment, is_valid=True, version_no=F("submission__latest_version_no")
         ).order_by("id")
     )
-    if not 2 <= len(versions) <= 100:
-        raise BusinessError("每次查重需要2至100名学生的最新有效提交")
+    if history_range and history_range not in PlagiarismTask.HistoryRange.values:
+        raise BusinessError("历史查重范围无效")
+    include_history = bool(include_history or history_range)
+    history_versions = historical_versions(assignment, history_range) if include_history else []
+    if not versions or len(versions) > 100 or (len(versions) < 2 and not (history_range and history_versions)):
+        raise BusinessError("查重需要至少两份可比较的提交，本次作业最多支持100份")
     task = PlagiarismTask.objects.create(
-        assignment=assignment, created_by=actor, threshold=threshold, include_history=bool(include_history),
+        assignment=assignment, created_by=actor, threshold=threshold, include_history=include_history, history_range=history_range,
     )
     TaskItem.objects.bulk_create([TaskItem(task=task, version=v) for v in versions])
-    if include_history:
-        history_versions = historical_versions(assignment)
+    if history_versions:
         TaskItem.objects.bulk_create(
             [TaskItem(task=task, version=v, scope=TaskItem.Scope.HISTORY) for v in history_versions]
         )
     return task
 
 
-def historical_versions(assignment):
-    """Latest valid versions from other semesters of the same course.
-
-    Same course = same course name or same course code (a course is re-offered
-    in a new semester as a separate Course row). Only versions that are the
-    student's latest valid submission for an assignment published in another
-    semester are used. Overlapping students (e.g. repeaters) are skipped so a
-    self-comparison never happens.
-    """
-    from apps.courses.services import related_courses
-
-    related = list(related_courses(assignment.course))
-    if not related:
+def historical_versions(assignment, history_range=""):
+    """Select earlier offerings of this course and skip self-comparisons."""
+    current_term = semester_order(assignment.course.semester)
+    if current_term is None:
+        return []
+    selected_courses = []
+    for course in related_courses(assignment.course):
+        term = semester_order(course.semester)
+        if term is None or term >= current_term:
+            continue
+        if history_range == PlagiarismTask.HistoryRange.RECENT and term < current_term - 6:
+            continue
+        selected_courses.append(course.pk)
+    if not selected_courses:
         return []
     current_students = set(
         SubmissionVersion.objects.filter(
@@ -209,7 +218,7 @@ def historical_versions(assignment):
     )
     candidates = (
         SubmissionVersion.objects.filter(
-            submission__assignment__course__in=related,
+            submission__assignment__course_id__in=selected_courses,
             submission__assignment__status__in=["published", "closed"],
             is_valid=True,
             version_no=F("submission__latest_version_no"),
@@ -218,6 +227,8 @@ def historical_versions(assignment):
         .select_related("submission__assignment__course", "submission__student")
         .order_by("submission__assignment__course__semester", "submission__assignment__course_id", "id")
     )
+    if history_range:
+        candidates = candidates.filter(submission__assignment__title__iexact=assignment.title)
     seen = set()
     versions = []
     for version in candidates:
@@ -226,7 +237,9 @@ def historical_versions(assignment):
             continue
         seen.add(key)
         versions.append(version)
-    return versions[:100]
+        if not history_range and len(versions) == 100:
+            break
+    return versions
 
 
 def apply_exact_match_policy(actor, assignment, exact_pairs):
@@ -263,6 +276,9 @@ def get_similarity_result(result_id):
 
 def comparison_texts(actor, result):
     ensure_course_teacher(actor, result.task.assignment.course)
+    for item in (result.left, result.right):
+        if item.scope == TaskItem.Scope.HISTORY:
+            ensure_course_teacher(actor, item.version.submission.assignment.course)
     if result.score < result.task.threshold:
         raise BusinessError("该配对未达到提醒阈值")
 

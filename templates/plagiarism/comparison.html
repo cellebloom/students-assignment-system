@@ -21,6 +21,7 @@
   <section class="panel comparison-document" aria-labelledby="comparison-student-{{ forloop.counter }}">
     <header>
       <h2 id="comparison-student-{{ forloop.counter }}">{{ document.name }}</h2>
+      <p>账号 {{ document.username }} · {{ document.semester }} · {{ document.assignment }}</p>
       <p>{{ document.filename }} · 版本 {{ document.version }}</p>
     </header>
     <div class="comparison-text" tabindex="0" role="region" aria-labelledby="comparison-student-{{ forloop.counter }}">{% for text, highlighted in document.segments %}{% if highlighted %}<mark class="similarity-mark">{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}</div>

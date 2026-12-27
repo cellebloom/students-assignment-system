@@ -77,8 +77,12 @@ def comparison_page(request, result_id):
     documents = []
     for side, item, text in (("left", result.left, left_text), ("right", result.right, right_text)):
         ranges = [(match[f"{side}_start"], match[f"{side}_end"]) for match in matches]
+        submission = item.version.submission
         documents.append({
-            "name": get_display_name(item.version.submission.student),
+            "name": get_display_name(submission.student),
+            "username": submission.student.get_username(),
+            "semester": submission.assignment.course.semester,
+            "assignment": submission.assignment.title,
             "filename": item.version.original_name,
             "version": item.version.version_no,
             "segments": list(_highlighted_segments(text, ranges)),

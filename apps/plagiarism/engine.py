@@ -115,9 +115,9 @@ def fragment_excerpt(text, start, end, context=70):
     }
 
 
-def similarities(texts):
+def similarities(texts, current=None):
     from sklearn.feature_extraction.text import TfidfVectorizer
     from sklearn.metrics.pairwise import cosine_similarity
 
     matrix = TfidfVectorizer(tokenizer=tokenize, token_pattern=None, lowercase=False).fit_transform(texts)
-    return cosine_similarity(matrix)
+    return cosine_similarity(matrix if current is None else matrix[current], matrix)

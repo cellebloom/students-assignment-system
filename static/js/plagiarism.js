@@ -109,10 +109,10 @@ $(function () {
     var $card = $('<section class="card mb-2 border-warning">');
     var $body = $('<div class="card-body">').appendTo($card);
     $('<span class="badge text-bg-warning me-2">').text(percent(hit.score)).appendTo($body);
-    $('<span class="fw-semibold">').text(memberLabel(hit.left) + ' 与 ' + memberLabel(hit.right)).appendTo($body);
-    $('<p class="small text-muted mt-2 mb-1">').text(
-      '往年提交：' + (hit.right.semester || hit.left.semester || '') + ' · ' + (hit.right.course || hit.left.course || '')
+    $('<span class="fw-semibold">').text(
+      memberLabel(hit.left) + ' · ' + hit.left.semester + ' 与 ' + memberLabel(hit.right) + ' · ' + hit.right.semester
     ).appendTo($body);
+    $('<div class="small text-muted mt-2 mb-1">').text(hit.right.assignment).appendTo($body);
     if (hit.comparison_url) {
       $('<a class="btn btn-sm btn-outline-primary">').attr('href', hit.comparison_url).text('查看相似片段').appendTo($body);
     }
@@ -125,9 +125,12 @@ $(function () {
     var $section = $('<section class="card mb-3">');
     var $body = $('<div class="card-body">').appendTo($section);
     $('<h5>').text('与往年同课程作业比对').appendTo($body);
-    $('<p class="small text-muted">').text('往届提交只作为历史证据，不参与本学期的自动认定。').appendTo($body);
+    if (data.history_range) {
+      $('<div class="small text-muted mb-2">').text(data.history_range === 'recent' ? '近 3 个学年' : '全部历史').appendTo($body);
+    }
     if (!hits.length) {
-      $('<div class="similarity-empty">').text('未发现达到阈值的往年相似内容。').appendTo($body);
+      var emptyMessage = data.history_count ? '未发现达到阈值的往年相似内容。' : '所选范围内暂无可比对的往年提交。';
+      $('<div class="similarity-empty">').text(emptyMessage).appendTo($body);
       return $section;
     }
     hits.forEach(function (hit) { $body.append(historyResult(hit)); });
@@ -182,11 +185,11 @@ $(function () {
   $('#run-check').on('click', function () {
     var input = document.getElementById('threshold');
     if (!input.reportValidity()) return;
-    var historyBox = document.getElementById('include-history');
+    var historyRange = document.getElementById('history-range');
     $('#run-check').prop('disabled', true);
     $('#check-result').empty().append($('<div class="similarity-empty">').text('正在提取文本并比较，请勿重复提交…'));
     var payload = {threshold: Number(input.value) / 100};
-    if (historyBox && historyBox.checked) payload.include_history = true;
+    if (historyRange) payload.history_range = historyRange.value;
     Api.post(base, payload)
       .then(function (data) { return Api.post('/api/v1/plagiarism-tasks/' + data.id + '/run/', {}); })
       .then(function (data) { window.location.assign(window.location.pathname + '?task=' + data.id); })
