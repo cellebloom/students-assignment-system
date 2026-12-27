@@ -9,14 +9,8 @@ from apps.assignments.services import get_assignment_or_404
 from apps.courses.services import ensure_course_teacher
 from config.api import success_response
 
-from .codecompare import (
-    code_report,
-    create_code_task,
-    get_code_task_or_404,
-    run_code_task,
-)
 from .grouping import similarity_groups
-from .models import CodeCompareTask, PlagiarismTask, ReviewDecision, TaskItem, WebCompareTask
+from .models import PlagiarismTask, ReviewDecision, TaskItem, WebCompareTask
 from .services import create_task, get_similarity_result, result_fragments, run_task
 from .webcompare import create_web_task, get_web_task_or_404, run_web_task, web_report
 
@@ -212,50 +206,6 @@ class WebCompareRun(APIView):
         return success_response(web_report(run_web_task(request.user, task)), request=request)
 
 
-class CodeCompareOptions(serializers.Serializer):
-    threshold = serializers.FloatField(min_value=0, max_value=1, default=0.5)
-
-    def validate_threshold(self, value):
-        if not math.isfinite(value):
-            raise serializers.ValidationError("阈值必须是有限数值")
-        return value
-
-
-class CodeCompareCollection(APIView):
-    def get(self, request, assignment_id):
-        assignment = get_assignment_or_404(assignment_id)
-        ensure_course_teacher(request.user, assignment.course)
-        return success_response(
-            [
-                dict(id=t.pk, status=t.status)
-                for t in CodeCompareTask.objects.filter(assignment=assignment).order_by("-id")[:20]
-            ],
-            request=request,
-        )
-
-    def post(self, request, assignment_id):
-        options = CodeCompareOptions(data=request.data)
-        options.is_valid(raise_exception=True)
-        task = create_code_task(
-            request.user,
-            get_assignment_or_404(assignment_id),
-            options.validated_data["threshold"],
-        )
-        return success_response(code_report(task), 201, request)
-
-
-class CodeCompareDetail(APIView):
-    def get(self, request, task_id):
-        task = get_code_task_or_404(task_id, request.user)
-        return success_response(code_report(task), request=request)
-
-
-class CodeCompareRun(APIView):
-    def post(self, request, task_id):
-        task = get_code_task_or_404(task_id, request.user)
-        return success_response(code_report(run_code_task(request.user, task)), request=request)
-
-
 urlpatterns = [
     path("assignments/<int:assignment_id>/plagiarism-tasks/", Collection.as_view()),
     path("plagiarism-tasks/<int:task_id>/", Detail.as_view()),
@@ -265,7 +215,4 @@ urlpatterns = [
     path("assignments/<int:assignment_id>/web-compare/", WebCompareCollection.as_view()),
     path("web-compare/<int:task_id>/", WebCompareDetail.as_view()),
     path("web-compare/<int:task_id>/run/", WebCompareRun.as_view()),
-    path("assignments/<int:assignment_id>/code-compare/", CodeCompareCollection.as_view()),
-    path("code-compare/<int:task_id>/", CodeCompareDetail.as_view()),
-    path("code-compare/<int:task_id>/run/", CodeCompareRun.as_view()),
 ]

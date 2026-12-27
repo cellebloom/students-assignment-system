@@ -10,12 +10,11 @@
   </div>
   <a class="btn btn-outline-primary" href="{% url 'assignment-detail' assignment.pk %}">返回作业详情</a>
   <a class="btn btn-outline-secondary" href="{% url 'web-compare-page' assignment.pk %}">网上比对</a>
-  <a class="btn btn-outline-secondary" href="{% url 'code-compare-page' assignment.pk %}">代码查重</a>
 </div>
 <section class="card mb-3">
   <div class="card-body">
     <p class="text-muted">有效提交 {{ submitted_count }} 份提交{% if comparable_count is not None %} · 可文本比较 {{ comparable_count }} 份提交{% endif %}</p>
-    <p class="small text-muted mb-0">文本查重仅支持 TXT/MD/DOCX/PDF；代码等不支持类型的提交将被排除并注明，代码查重功能规划中。</p>
+    <p class="small text-muted mb-0">文本查重仅支持 TXT/MD/DOCX/PDF；代码等不支持类型的提交将被排除并注明。</p>
     <div class="d-flex flex-wrap align-items-end gap-3">
       <div>
         <label for="threshold" class="form-label">相似度提醒阈值（%）</label>

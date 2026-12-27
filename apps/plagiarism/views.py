@@ -169,29 +169,3 @@ def web_compare_page(request, assignment_id):
         "history": history,
         "selected": selected,
     })
-
-
-@login_required(login_url="login")
-@never_cache
-def code_compare_page(request, assignment_id):
-    """Teacher page for local code similarity comparison."""
-    assignment = get_object_or_404(Assignment.objects.select_related("course"), pk=assignment_id)
-    try:
-        ensure_course_teacher(request.user, assignment.course)
-    except PermissionError as exc:
-        raise PermissionDenied from exc
-
-    from .models import CodeCompareTask
-
-    history = list(CodeCompareTask.objects.filter(assignment=assignment).order_by("-id")[:20])
-    task_id = request.GET.get("task")
-    selected = None
-    if task_id:
-        if not task_id.isascii() or not task_id.isdigit() or len(task_id) > 18:
-            raise Http404("代码查重任务不存在")
-        selected = get_object_or_404(CodeCompareTask.objects.filter(assignment=assignment), pk=int(task_id))
-    return render(request, "plagiarism/code_compare.html", {
-        "assignment": assignment,
-        "history": history,
-        "selected": selected,
-    })
