@@ -126,3 +126,72 @@ class WebCompareHit(models.Model):
     snippet = models.TextField(blank=True)
     score = models.FloatField()
     flagged = models.BooleanField(default=False)
+
+
+class CodeCompareTask(models.Model):
+    """Local code-similarity comparison for the latest programming submissions.
+
+    Evidence level is strictly Local Code Similarity: shared-code indicator
+    between submissions of this system, never an automatic plagiarism finding.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "待执行"
+        RUNNING = "running", "执行中"
+        COMPLETED = "completed", "已完成"
+        FAILED = "failed", "失败"
+
+    assignment = models.ForeignKey("assignments.Assignment", on_delete=models.PROTECT)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    threshold = models.FloatField(default=0.5)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    algorithm = models.CharField(max_length=80, default="token-gram-winnowing-v1")
+    created_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    error = models.CharField(max_length=255, blank=True)
+    summary = models.TextField(blank=True, default="")
+    execution_token = models.CharField(max_length=64, blank=True, default="")
+    started_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-id"]
+
+
+class CodeCompareItem(models.Model):
+    """One submission version inside a code comparison task."""
+
+    task = models.ForeignKey(CodeCompareTask, related_name="items", on_delete=models.CASCADE)
+    version = models.ForeignKey("submissions.SubmissionVersion", on_delete=models.PROTECT)
+    status = models.CharField(max_length=20, default="pending")   # pending/eligible/skipped/failed
+    error = models.CharField(max_length=255, blank=True)
+    language = models.CharField(max_length=20, blank=True, default="")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["task", "version"], name="unique_code_task_version"),
+        ]
+
+
+class CodeSimilarityResult(models.Model):
+    """One pairwise local code similarity outcome.
+
+    evidence_level is always "local_code_similarity" for rows created by this
+    pipeline; Potential Online Source and Verified Code Match live in other
+    workflows and must never be recorded here.
+    """
+
+    task = models.ForeignKey(CodeCompareTask, related_name="results", on_delete=models.CASCADE)
+    left = models.ForeignKey("submissions.SubmissionVersion", related_name="code_results_left", on_delete=models.PROTECT)
+    right = models.ForeignKey("submissions.SubmissionVersion", related_name="code_results_right", on_delete=models.PROTECT)
+    score = models.FloatField()
+    jaccard = models.FloatField(default=0.0)
+    evidence_level = models.CharField(max_length=40, default="local_code_similarity")
+    fragments = models.JSONField(default=list)
+    shared_fingerprints = models.IntegerField(default=0)
+    left_fingerprints = models.IntegerField(default=0)
+    right_fingerprints = models.IntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["task", "left", "right"], name="unique_code_pair"),
+        ]

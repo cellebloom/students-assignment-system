@@ -142,6 +142,13 @@ $(function () {
     var groups = data.groups || [];
     var currentItems = data.items.filter(function (item) { return item.scope !== 'history'; });
     var failed = currentItems.filter(function (item) { return item.status === 'failed'; });
+    var skipped = data.items.filter(function (item) { return item.status === 'skipped'; });
+    var skippedUnsupported = skipped.filter(function (item) {
+      return (item.error || '').indexOf('unsupported_type') === 0;
+    });
+    var skippedInsufficient = skipped.filter(function (item) {
+      return (item.error || '').indexOf('insufficient_comparable_submissions') === 0;
+    });
     var parsed = currentItems.filter(function (item) { return item.status === 'success'; }).length;
     var involved = groups.reduce(function (count, group) { return count + group.members.length; }, 0);
     var $summary = $('<section class="card mb-3">').appendTo($result);
@@ -149,12 +156,28 @@ $(function () {
     $('<h5>').text('任务 #' + data.id + ' · ' + (statusText[data.status] || data.status)).appendTo($body);
     var currentCount = data.current_count != null ? data.current_count : currentItems.length;
     var historyNote = data.include_history ? ' · 往年参考 ' + (data.history_count || 0) + ' 份' : '';
-    $('<p>').text('本次提交 ' + currentCount + ' 人' + historyNote + ' · 成功解析 ' + parsed +
-      ' 人 · 共比较 ' + data.checked_pairs + ' 对 · 提醒阈值 ' + percent(data.threshold)).appendTo($body);
+    var skippedNote = skipped.length ? ' · 排除 ' + skipped.length + ' 份提交' : '';
+    $('<p>').text('本次提交 ' + currentCount + ' 份提交' + historyNote + skippedNote +
+      ' · 成功解析 ' + parsed + ' 份提交 · 共比较 ' + data.checked_pairs +
+      ' 对 · 提醒阈值 ' + percent(data.threshold)).appendTo($body);
     $('<p class="fw-semibold mb-0">').text(
       '发现 ' + groups.length + ' 个可疑分组 · 涉及 ' + involved + ' 人 · ' + data.suspicious_count + ' 对达到阈值'
     ).appendTo($body);
     if (data.error) $('<div class="alert alert-warning mt-3">').text(data.error).appendTo($result);
+    if (skippedUnsupported.length) {
+      var $unsupported = $('<details class="alert alert-warning">').appendTo($result);
+      $('<summary>').text(skippedUnsupported.length + ' 份提交不参与文本查重（代码/不支持类型）').appendTo($unsupported);
+      skippedUnsupported.forEach(function (item) {
+        $('<div class="small mt-2">').text(memberLabel(item) + ' · ' + item.filename + ' · ' + item.error).appendTo($unsupported);
+      });
+    }
+    if (skippedInsufficient.length) {
+      var $insufficient = $('<details class="alert alert-warning">').appendTo($result);
+      $('<summary>').text(skippedInsufficient.length + ' 份提交因可比较数量不足未参与本次比较').appendTo($insufficient);
+      skippedInsufficient.forEach(function (item) {
+        $('<div class="small mt-2">').text(memberLabel(item) + ' · ' + item.filename + ' · ' + item.error).appendTo($insufficient);
+      });
+    }
     if (failed.length) {
       var $failure = $('<details class="alert alert-warning">').appendTo($result);
       $('<summary>').text(failed.length + ' 份文件解析失败，未纳入比较').appendTo($failure);
@@ -191,8 +214,20 @@ $(function () {
     var payload = {threshold: Number(input.value) / 100};
     if (historyRange) payload.history_range = historyRange.value;
     Api.post(base, payload)
-      .then(function (data) { return Api.post('/api/v1/plagiarism-tasks/' + data.id + '/run/', {}); })
-      .then(function (data) { window.location.assign(window.location.pathname + '?task=' + data.id); })
+      .then(function (data) {
+        // A task created as failed (e.g. insufficient comparable submissions)
+        // must not be run: show its report with skipped details directly.
+        if (data.status === 'failed') {
+          window.location.assign(window.location.pathname + '?task=' + data.id);
+          return null;
+        }
+        return Api.post('/api/v1/plagiarism-tasks/' + data.id + '/run/', {});
+      })
+      .then(function (data) {
+        if (data && data.id) {
+          window.location.assign(window.location.pathname + '?task=' + data.id);
+        }
+      })
       .catch(fail)
       .always(function () { $('#run-check').prop('disabled', false); });
   });

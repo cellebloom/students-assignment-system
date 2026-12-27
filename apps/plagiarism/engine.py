@@ -5,6 +5,11 @@ import zipfile
 from difflib import SequenceMatcher
 from pathlib import Path
 
+# Single source of truth: extensions the document-based extractor can parse.
+# Code files (and doc/zip) are excluded from document plagiarism workflows;
+# upload/download support for them is unaffected.
+EXTRACTABLE_EXTENSIONS = frozenset({"txt", "md", "docx", "pdf"})
+
 
 def extract_text(path):
     path = Path(path)

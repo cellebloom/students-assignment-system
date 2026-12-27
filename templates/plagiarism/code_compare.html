@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}代码查重 · {{ assignment.title }}{% endblock %}
+{% block main_class %} comparison-main{% endblock %}
+{% block content %}
+<div class="page-heading comparison-heading">
+  <div>
+    <h1>代码查重</h1>
+    <p>{{ assignment.course.name }} · {{ assignment.title }}</p>
+  </div>
+  <a class="btn btn-outline-primary" href="{% url 'assignment-detail' assignment.pk %}">返回作业详情</a>
+  <a class="btn btn-outline-secondary" href="{% url 'plagiarism-page' assignment.pk %}">文本查重</a>
+</div>
+<section class="card mb-3">
+  <div class="card-body">
+    <p class="text-muted mb-2">
+      对学生提交的编程源代码做本地相似度比较（词法 token 指纹，非编译、非语义分析）。
+      仅支持 PY/JS/JAVA/C/C++；跨语言不比较；同一学生的不同版本不互比。
+      <strong>代码相似度结果仅是教师复核的指标，不是自动抄袭认定。</strong>
+      相似代码可能来自模板、常见解法或独立开发。
+    </p>
+    <div class="d-flex flex-wrap align-items-end gap-3">
+      <div>
+        <label for="code-threshold" class="form-label">相似度阈值（%，暂定值，未经司法验证）</label>
+        <input id="code-threshold" class="form-control" type="number" value="50" min="0" max="100" step="1" required>
+      </div>
+      <button id="run-code-check" type="button" class="btn btn-primary" {% if assignment.status == 'draft' %}disabled{% endif %}>新建并执行代码查重</button>
+    </div>
+    {% if assignment.status == 'draft' %}<p class="text-muted mt-2 mb-0">发布作业后可执行代码查重。</p>{% endif %}
+  </div>
+</section>
+<section class="card mb-3"><div class="card-body">
+  <h5>历史代码查重记录</h5>
+  <form method="get" class="row g-2 align-items-center">
+    <div class="col-md-7">
+      <label class="visually-hidden" for="code-history">选择代码查重记录</label>
+      <select class="form-select" id="code-history" name="task" {% if not history %}disabled{% endif %}>
+        {% for task in history %}
+        <option value="{{ task.id }}" {% if task == selected %}selected{% endif %}>#{{ task.id }} · {{ task.created_at|date:"Y-m-d H:i" }} · 阈值 {{ task.threshold }} · {% if task.status == 'completed' %}已完成{% elif task.status == 'failed' %}失败{% elif task.status == 'running' %}执行中{% else %}待执行{% endif %}</option>
+        {% empty %}<option>尚无代码查重任务</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-auto"><button class="btn btn-outline-secondary" {% if not history %}disabled{% endif %}>查看记录</button></div>
+  </form>
+</div></section>
+<div id="code-check-result" aria-live="polite"> {% if selected %}正在加载代码查重结果…{% else %}暂无代码查重结果，请执行代码查重。{% endif %}</div>
+{% endblock %}
+{% block scripts %}
+<script>
+window.ASSIGNMENT_ID = {{ assignment.id }};
+window.CODE_TASK_ID = {{ selected.pk|default:"null" }};
+</script>
+<script src="{% static 'js/code_compare.js' %}?v=code-1"></script>
+{% endblock %}
