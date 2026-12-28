@@ -54,7 +54,7 @@
       if (!semester) { showError('请选择学期'); return; }
 
       $button.prop('disabled', true).text('创建中…');
-      Api.post('/api/v1/courses/', { code: code, name: name, semester: semester })
+      Api.post('/api/v1/courses/', { code: code.toUpperCase(), name: name, semester: semester })
         .then(function (course) {
           $('#course-modal').modal('hide');
           // Land on the new course so the teacher can add students straight away.

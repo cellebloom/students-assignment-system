@@ -352,17 +352,17 @@ class CourseCodeBoundaryTests(BaseCourseTestCase):
         self.assertEqual(response.status_code, 400, response.content)
         self.assertEqual(set(response.json()["error"]["fields"]), {"code", "name", "semester"})
 
-    def test_code_uniqueness_is_case_sensitive(self):
-        """已知缺口：``CS-2026-01`` 与 ``cs-2026-01`` 目前可同时存在。
-
-        SQLite 的 UNIQUE 走 BINARY 比较，服务层 ``filter(code=...)`` 也是精确匹配，
-        因此仅大小写不同的代码不会被判重。登记在 docs/12_defects.md（D09-11）。
-        若将来改为大小写不敏感，本用例应随之反转。
-        """
+    def test_course_code_case_variants_are_duplicate_in_the_same_semester(self):
         self.client.force_authenticate(self.teacher)
         response = self.client.post(self.url, self.payload(code="cs-2026-01"), format="json")
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(Course.objects.filter(code__iexact="cs-2026-01").count(), 1)
+
+    def test_lowercase_code_can_be_reused_in_a_different_semester(self):
+        self.client.force_authenticate(self.teacher)
+        response = self.client.post(self.url, self.payload(code="cs-2026-01", semester="2026春"), format="json")
         self.assertEqual(response.status_code, 201, response.content)
-        self.assertEqual(Course.objects.filter(code__iexact="cs-2026-01").count(), 2)
+        self.assertEqual(response.json()["data"]["code"], "CS-2026-01")
 
 
 class SemesterRuleTests(BaseCourseTestCase):

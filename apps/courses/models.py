@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from django.conf import settings
+from django.core.validators import RegexValidator
 from django.db import models
+from django.db.models.functions import Upper
 
 
 class CourseStatus(models.TextChoices):
@@ -21,7 +23,10 @@ class MemberStatus(models.TextChoices):
 
 
 class Course(models.Model):
-    code = models.CharField("课程代码", max_length=30)
+    code = models.CharField(
+        "课程代码", max_length=30,
+        validators=[RegexValidator(r"\A[A-Z0-9_-]{2,30}\Z", "课程代码须为 2—30 位大写字母、数字、短横线或下划线。")],
+    )
     name = models.CharField("课程名称", max_length=120)
     semester = models.CharField("学期", max_length=30)
     teacher = models.ForeignKey(
@@ -46,6 +51,7 @@ class Course(models.Model):
         ]
         constraints = [
             models.UniqueConstraint(fields=["code", "semester"], name="uk_course_code_semester"),
+            models.CheckConstraint(check=models.Q(code=Upper("code")), name="ck_course_code_uppercase"),
         ]
 
     def __str__(self) -> str:

@@ -68,6 +68,7 @@ def create_course(*, actor, code: str, name: str, semester: str) -> Course:
     """
     if get_role(actor) != UserRole.TEACHER:
         raise PermissionError("仅教师可以创建课程")
+    code = code.upper()
     if Course.objects.filter(code=code, semester=semester).exists():
         raise BusinessError("该学期已存在相同课程代码", ErrorCode.VALIDATION_ERROR, fields={"code": ["同一学期内课程代码必须唯一"]})
     with transaction.atomic():
