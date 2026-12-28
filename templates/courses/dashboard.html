@@ -86,7 +86,7 @@
       </div>
     </section>
     <section class="panel">
-      <div class="panel-heading"><h2>最近提交记录</h2><a href="{% url 'assignment-list' %}">查看历史 ↗</a></div>
+      <div class="panel-heading"><h2>最近提交记录</h2><a href="{% url 'assignment-list' %}">本学期作业 ↗</a></div>
       <div class="work-list">
         {% for submission in student_recent_submissions %}
         <a class="work-item" href="{% url 'assignment-detail' submission.assignment.pk %}"><span class="work-state submitted">✓</span><div><h3>{{ submission.assignment.title }}</h3><p>{{ submission.assignment.course.name }} · {{ submission.latest_submitted_at|date:"m月d日 H:i" }}</p></div><span class="activity-arrow">›</span></a>

@@ -9,6 +9,7 @@ from apps.assignments.models import Assignment, AssignmentRecipient
 from apps.submissions.models import Submission
 
 from .models import Course, CourseMember
+from .semesters import current_semester
 
 
 class DashboardTests(TestCase):
@@ -17,7 +18,7 @@ class DashboardTests(TestCase):
         UserProfile.objects.create(user=self.teacher, role="teacher", display_name="测试教师")
         self.student = User.objects.create_user("dashboard_student")
         self.other = User.objects.create_user("dashboard_other")
-        self.course = Course.objects.create(code="DASH", name="可见课程", semester="2026", teacher=self.teacher)
+        self.course = Course.objects.create(code="DASH", name="可见课程", semester=current_semester(), teacher=self.teacher)
         CourseMember.objects.create(course=self.course, user=self.student)
         self.published = Assignment.objects.create(course=self.course, created_by=self.teacher, title="已发布题目",
             status="published", deadline=timezone.now() + timedelta(days=1))
@@ -110,16 +111,30 @@ class DashboardTests(TestCase):
         self.assertNotContains(response, "秘密草稿题目")
         self.assertContains(response, "已发布题目")
 
-    def test_overdue_unsubmitted_assignments_sort_first(self):
-        overdue = Assignment.objects.create(
-            course=self.course, created_by=self.teacher, title="已过期未交",
-            status="published", deadline=timezone.now() - timedelta(days=1),
+    def test_assignment_list_shows_only_current_semester_newest_first(self):
+        Assignment.objects.filter(pk=self.published.pk).update(deadline=timezone.now() - timedelta(days=1))
+        newest = Assignment.objects.create(
+            course=self.course, created_by=self.teacher, title="本学期新作业",
+            status="published", deadline=timezone.now() + timedelta(days=7),
         )
-        self.client.force_login(self.student)
-        response = self.client.get("/assignments/")
-        titles = [item.title for item in response.context["assignment_page"].object_list]
-        self.assertEqual(titles[0], "已过期未交")
-        self.assertIn("已发布题目", titles)
+        last_year = int(self.course.semester[:4]) - 1
+        old_course = Course.objects.create(
+            code=self.course.code, name=self.course.name, semester=f"{last_year}{self.course.semester[-1]}",
+            teacher=self.teacher,
+        )
+        CourseMember.objects.create(course=old_course, user=self.student)
+        old = Assignment.objects.create(
+            course=old_course, created_by=self.teacher, title="往年作业",
+            status="published", deadline=timezone.now() + timedelta(days=1),
+        )
+        for user in (self.teacher, self.student):
+            self.client.force_login(user)
+            response = self.client.get("/assignments/")
+            items = list(response.context["assignment_page"].object_list)
+            self.assertEqual(items[0], newest)
+            self.assertIn(self.published, items)
+            self.assertNotIn(old, items)
+            self.assertEqual(self.client.get("/assignments/", {"q": old.title}).context["assignment_page"].paginator.count, 0)
 
     def test_invalid_status_filter_is_ignored(self):
         self.client.force_login(self.teacher)

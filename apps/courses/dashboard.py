@@ -12,12 +12,17 @@ from apps.grading.models import Appeal, Grade
 from apps.plagiarism.models import ReviewAppeal, ReviewDecision
 
 from .models import CourseMember, MemberRole, MemberStatus
+from .semesters import current_semester, semester_order
 from .services import list_courses_for
 
 
-def overview_data(user):
+def overview_data(user, semester=None):
     teacher = get_role(user) in {"teacher", "admin"}
     courses = list_courses_for(user).select_related("teacher", "teacher__profile")
+    if semester is not None:
+        term = semester_order(semester)
+        stored_values = courses.order_by().values_list("semester", flat=True).distinct()
+        courses = courses.filter(semester__in=[value for value in stored_values if semester_order(value) == term])
     assignments = Assignment.objects.filter(course__in=courses).select_related("course")
     if not teacher:
         assignments = assignments.filter(status__in=["published", "closed"])
@@ -80,8 +85,6 @@ STATUS_OPTIONS_STUDENT = [
     ("overdue", "已截止 · 未提交"),
     ("closed", "已关闭"),
 ]
-OVERDUE_KEYS = {"overdue"}
-
 
 class DashboardView(LoginRequiredMixin, TemplateView):
     login_url = "/login/"
@@ -189,9 +192,10 @@ class AssignmentListPageView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        data = overview_data(self.request.user)
+        semester = current_semester()
+        data = overview_data(self.request.user, semester=semester)
         context.update(data)
-        queryset = data["overview_assignments"].order_by("deadline", "id")
+        queryset = data["overview_assignments"].order_by("-created_at", "-id")
         query = self.request.GET.get("q", "").strip()[:200]
         if query:
             queryset = queryset.filter(title__icontains=query)
@@ -203,10 +207,10 @@ class AssignmentListPageView(LoginRequiredMixin, TemplateView):
             status = ""
         if status:
             items = [item for item in items if item.overview_key == status]
-        items.sort(key=lambda item: (0 if item.overview_key in OVERDUE_KEYS else 1, item.deadline, item.pk))
         page = Paginator(items, 20).get_page(self.request.GET.get("page"))
         context.update({
             "assignment_page": page,
+            "current_semester": semester,
             "search_query": query,
             "status_filter": status,
             "status_options": options,
