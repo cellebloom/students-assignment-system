@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from pathlib import Path
 
 from django.db import transaction
 from django.db.models import Q
@@ -19,7 +20,7 @@ from apps.submissions.models import SubmissionVersion
 from apps.submissions.services import absolute_file_path
 from config.api import BusinessError, ConflictError, NotFoundError
 
-from .engine import extract_text
+from .engine import EXTRACTABLE_EXTENSIONS, extract_text
 from .models import WebCompareHit, WebCompareTask
 from .websearch import (
     WebSearchError,
@@ -79,6 +80,11 @@ def create_web_task(actor, version: SubmissionVersion, threshold: float):
     if not isinstance(threshold, (int, float)) or not 0 <= threshold <= 1:
         raise BusinessError("阈值必须是0到1之间的数值")
     validate_task_version(version)
+    suffix = Path(version.original_name).suffix.lower().lstrip(".")
+    if suffix not in EXTRACTABLE_EXTENSIONS:
+        raise BusinessError(
+            "该提交是代码或暂不支持文本解析的文件类型（仅支持 TXT/MD/DOCX/PDF），不能进行网上文本比对"
+        )
     return WebCompareTask.objects.create(
         assignment=assignment, version=version, created_by=actor, threshold=threshold,
     )

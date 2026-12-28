@@ -6,10 +6,12 @@ never count as a submission (AI-12, R07).
 """
 from __future__ import annotations
 
+import codecs
 import hashlib
 import logging
 import mimetypes
 import os
+import re
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,7 +39,43 @@ ALLOWED_MIME_TYPES = {
     "txt": {"text/plain", "application/octet-stream"},
     "md": {"text/markdown", "text/plain", "application/octet-stream"},
     "zip": {"application/zip", "application/x-zip-compressed", "application/octet-stream"},
+    # Programming source files (Stage 1). Headers are accepted only when the
+    # assignment explicitly allows them; DEFAULT_ALLOWED_EXTENSIONS is unchanged.
+    "py": {
+        "text/plain", "application/octet-stream",
+        "text/x-python", "text/x-python-script", "application/x-python-code", "application/x-python",
+    },
+    "js": {
+        "text/plain", "application/octet-stream",
+        "text/javascript", "application/javascript", "application/x-javascript",
+        "text/ecmascript", "application/ecmascript",
+    },
+    "java": {
+        "text/plain", "application/octet-stream",
+        "text/x-java-source", "text/x-java", "application/x-java-source",
+    },
+    "c": {
+        "text/plain", "application/octet-stream",
+        "text/x-c", "text/x-csrc", "text/x-chdr", "application/x-c",
+    },
+    "cpp": {
+        "text/plain", "application/octet-stream",
+        "text/x-c++", "text/x-c++src", "text/x-c++hdr", "application/x-c++",
+        "text/x-cpp", "text/x-cpp-src",
+    },
+    "h": {
+        "text/plain", "application/octet-stream",
+        "text/x-c", "text/x-chdr", "text/x-csrc", "text/x-c++hdr", "text/x-c++",
+    },
+    "hpp": {
+        "text/plain", "application/octet-stream",
+        "text/x-c++", "text/x-c++hdr", "text/x-c++src", "text/x-cpp",
+    },
 }
+CODE_EXTENSIONS = frozenset({"py", "js", "java", "c", "cpp", "h", "hpp"})
+# Disallowed control characters in source files (C0 minus \t \n \r \f, plus DEL).
+# NUL (U+0000) is rejected by the same rule; tabs/newlines/CR/FF are legitimate.
+DISALLOWED_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0e-\x1f\x7f]")
 CHUNK_SIZE = 64 * 1024
 MAX_ORIGINAL_NAME = 255
 
@@ -229,6 +267,73 @@ def validate_size(assignment: Assignment, uploaded_file) -> None:
         )
 
 
+def validate_code_content(extension: str, uploaded_file) -> None:
+    """Content check for source files (Stage 1, Checkpoint 2).
+
+    The browser-provided MIME type alone is not trustworthy, so source files
+    are streamed in chunks and validated as UTF-8 text (BOM allowed):
+      * NUL and disallowed control characters are rejected
+        (U+0000-U+0008, U+000B, U+000E-U+001F, U+007F); tab, LF, CR and FF stay valid.
+      * invalid UTF-8 is rejected (incremental decoder handles multi-byte
+        sequences and a BOM split across chunk boundaries).
+      * whitespace-only content is rejected as empty.
+    The file pointer is restored to 0 before returning (also on failure), so
+    store_upload() can read the exact original bytes. Only code extensions are
+    checked; existing document types keep their previous behaviour unchanged.
+    """
+    if extension not in CODE_EXTENSIONS:
+        return
+    decoder = codecs.getincrementaldecoder("utf-8-sig")()
+    has_content = False
+    try:
+        uploaded_file.seek(0)
+        for chunk in uploaded_file.chunks(CHUNK_SIZE):
+            if not chunk:
+                continue
+            try:
+                text = decoder.decode(chunk)
+            except UnicodeDecodeError as exc:
+                raise BusinessError(
+                    "源代码文件必须使用 UTF-8 编码", ErrorCode.FILE_TYPE_NOT_ALLOWED,
+                    fields={"file": ["编码不是 UTF-8"]},
+                ) from exc
+            if DISALLOWED_CONTROL_CHARS.search(text):
+                raise BusinessError(
+                    "源代码文件包含二进制或非法控制字符", ErrorCode.FILE_TYPE_NOT_ALLOWED,
+                    fields={"file": ["不是有效的文本源代码"]},
+                )
+            if not has_content and text.strip():
+                has_content = True
+        try:
+            tail = decoder.decode(b"", final=True)
+        except UnicodeDecodeError as exc:
+            raise BusinessError(
+                "源代码文件必须使用 UTF-8 编码", ErrorCode.FILE_TYPE_NOT_ALLOWED,
+                fields={"file": ["编码不是 UTF-8"]},
+            ) from exc
+        if tail:
+            if DISALLOWED_CONTROL_CHARS.search(tail):
+                raise BusinessError(
+                    "源代码文件包含二进制或非法控制字符", ErrorCode.FILE_TYPE_NOT_ALLOWED,
+                    fields={"file": ["不是有效的文本源代码"]},
+                )
+            if not has_content and tail.strip():
+                has_content = True
+    except (OSError, AttributeError, ValueError) as exc:
+        raise BusinessError(
+            "无法读取上传文件", ErrorCode.UPLOAD_INCOMPLETE, fields={"file": ["读取失败"]}
+        ) from exc
+    finally:
+        try:
+            uploaded_file.seek(0)
+        except (OSError, AttributeError, ValueError):
+            pass
+    if not has_content:
+        raise BusinessError(
+            "源代码文件不能为空", ErrorCode.UPLOAD_INCOMPLETE, fields={"file": ["文件为空"]}
+        )
+
+
 def storage_directory(assignment: Assignment, student_id: int) -> Path:
     today = timezone.localdate()
     return (
@@ -301,6 +406,7 @@ def submit_version(*, user, assignment: Assignment, uploaded_file, request=None)
     extension = validate_extension(assignment, original_name)
     validate_mime(extension, getattr(uploaded_file, "content_type", None))
     validate_size(assignment, uploaded_file)
+    validate_code_content(extension, uploaded_file)
 
     from apps.plagiarism.review import resubmit_deadline
 

@@ -80,6 +80,7 @@ def report(task):
             sum(item.status == "success" for item in current_items) *
             sum(item.status == "success" for item in history_items)
         )
+    skipped_items = [i for i in items if i.status == "skipped"]
     return dict(
         id=task.pk,
         status=task.status,
@@ -90,6 +91,8 @@ def report(task):
         items=list(lookup.values()),
         current_count=len(current_items),
         history_count=len(history_items),
+        skipped_count=len(skipped_items),
+        comparable_count=sum(1 for i in current_items if i.status != "skipped"),
         checked_pairs=checked_pairs,
         suspicious_count=sum(1 for r in current_results if r.score >= task.threshold),
         history_suspicious_count=len(history_suspicious),

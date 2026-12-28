@@ -3,6 +3,8 @@ import math
 import uuid
 from datetime import timedelta
 
+from pathlib import Path
+
 from django.db import transaction
 from django.db.models import F, Q
 from django.shortcuts import get_object_or_404
@@ -17,7 +19,7 @@ from apps.submissions.models import SubmissionVersion
 from apps.submissions.services import absolute_file_path
 from config.api import BusinessError, ConflictError
 
-from .engine import extract_text, fragment_excerpt, matching_fragments, similarities, tokenize
+from .engine import EXTRACTABLE_EXTENSIONS, extract_text, fragment_excerpt, matching_fragments, similarities, tokenize
 from .models import PlagiarismTask, SimilarityResult, TaskItem
 from .review import decide
 
@@ -27,6 +29,13 @@ logger = logging.getLogger(__name__)
 # threshold only controls how soon a stale claim is retried; correctness is
 # guaranteed by the execution_token check, never by elapsed time.
 STALE_RUNNING_MINUTES = 30
+
+UNSUPPORTED_TYPE_ERROR = "unsupported_type：代码/暂不支持文本解析的文件类型，不参与文本查重"
+INSUFFICIENT_COMPARABLE_ERROR = "insufficient_comparable_submissions：可比较提交不足2份，本次任务未能执行，该提交未参与文本比较"
+
+
+def _extension_of(version: SubmissionVersion) -> str:
+    return Path(version.original_name).suffix.lower().lstrip(".")
 
 
 class StaleWorkerConflict(Exception):
@@ -91,6 +100,10 @@ def run_task(actor, task):
         for item in task.items.filter(
             version__submission__assignment__course__teacher_id=task.assignment.course.teacher_id,
         ).select_related("version").order_by("pk"):
+            if item.status == "skipped":
+                # Immutable terminal state: never parsed, never re-written,
+                # never touches the version's parse cache.
+                continue
             try:
                 text = extract_text(absolute_file_path(item.version))
                 if not tokenize(text):
@@ -185,14 +198,44 @@ def create_task(actor, assignment, threshold, include_history=False, history_ran
     history_versions = historical_versions(assignment, history_range) if include_history else []
     if not versions or len(versions) > 100 or (len(versions) < 2 and not (history_range and history_versions)):
         raise BusinessError("查重需要至少两份可比较的提交，本次作业最多支持100份")
+    supported = [v for v in versions if _extension_of(v) in EXTRACTABLE_EXTENSIONS]
+    unsupported = [v for v in versions if _extension_of(v) not in EXTRACTABLE_EXTENSIONS]
     task = PlagiarismTask.objects.create(
         assignment=assignment, created_by=actor, threshold=threshold, include_history=include_history, history_range=history_range,
     )
-    TaskItem.objects.bulk_create([TaskItem(task=task, version=v) for v in versions])
+    TaskItem.objects.bulk_create([TaskItem(task=task, version=v) for v in supported])
+    TaskItem.objects.bulk_create(
+        [TaskItem(task=task, version=v, status="skipped", error=UNSUPPORTED_TYPE_ERROR) for v in unsupported]
+    )
     if history_versions:
+        history_supported = [v for v in history_versions if _extension_of(v) in EXTRACTABLE_EXTENSIONS]
+        history_unsupported = [v for v in history_versions if _extension_of(v) not in EXTRACTABLE_EXTENSIONS]
         TaskItem.objects.bulk_create(
-            [TaskItem(task=task, version=v, scope=TaskItem.Scope.HISTORY) for v in history_versions]
+            [TaskItem(task=task, version=v, scope=TaskItem.Scope.HISTORY) for v in history_supported]
         )
+        TaskItem.objects.bulk_create(
+            [
+                TaskItem(task=task, version=v, scope=TaskItem.Scope.HISTORY,
+                         status="skipped", error=UNSUPPORTED_TYPE_ERROR)
+                for v in history_unsupported
+            ]
+        )
+    if len(supported) < 2 and not (history_range and any(
+        i.status == "pending" for i in task.items.all()
+    )):
+        # Directly-failed task: nothing may remain pending. Both CURRENT and
+        # HISTORY supported items are recorded as skipped with an explicit
+        # reason, alongside the unsupported_type skips.
+        TaskItem.objects.filter(task=task, status="pending").update(
+            status="skipped", error=INSUFFICIENT_COMPARABLE_ERROR,
+        )
+        task.status = "failed"
+        task.error = (
+            "可进行文本比较的提交不足2份：代码或不支持的文件类型（仅支持 TXT/MD/DOCX/PDF）"
+            "不参与文本查重。"
+            f"本次共 {len(unsupported)} 份不支持类型的提交未参与比较，请查看排除明细。"
+        )
+        task.save(update_fields=["status", "error"])
     return task
 
 

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db.models import F
@@ -11,7 +13,7 @@ from apps.courses.services import ensure_course_teacher
 from apps.submissions.models import SubmissionVersion
 from config.api import BusinessError, PermissionError
 
-from .engine import matching_fragments
+from .engine import EXTRACTABLE_EXTENSIONS, matching_fragments
 from .models import PlagiarismTask
 from .services import comparison_texts, get_similarity_result
 
@@ -41,11 +43,20 @@ def plagiarism_page(request, assignment_id):
         submission__assignment=assignment, is_valid=True,
         version_no=F("submission__latest_version_no"),
     ).count()
+    latest_versions = SubmissionVersion.objects.filter(
+        submission__assignment=assignment, is_valid=True,
+        version_no=F("submission__latest_version_no"),
+    ).select_related("submission__student__profile")
+    comparable_count = sum(
+        1 for v in latest_versions
+        if Path(v.original_name).suffix.lower().lstrip(".") in EXTRACTABLE_EXTENSIONS
+    )
     return render(request, "plagiarism/index.html", {
         "assignment": assignment,
         "history": history,
         "selected": selected,
         "submitted_count": submitted_count,
+        "comparable_count": comparable_count,
     })
 
 
@@ -118,6 +129,11 @@ def web_compare_page(request, assignment_id):
         .select_related("submission__student__profile")
         .order_by("submission__student__username", "id")
     )
+    supported_versions = [
+        v for v in versions
+        if Path(v.original_name).suffix.lower().lstrip(".") in EXTRACTABLE_EXTENSIONS
+    ]
+    excluded_versions = [v for v in versions if v not in supported_versions]
     history = list(WebCompareTask.objects.filter(assignment=assignment).order_by("-id")[:20])
     task_id = request.GET.get("task")
     selected = None
@@ -127,7 +143,7 @@ def web_compare_page(request, assignment_id):
         selected = get_object_or_404(WebCompareTask.objects.filter(assignment=assignment), pk=int(task_id))
 
     students = []
-    for version in versions:
+    for version in supported_versions:
         profile = getattr(version.submission.student, "profile", None)
         name = (profile.display_name if profile and profile.display_name else version.submission.student.username)
         students.append({
@@ -136,9 +152,20 @@ def web_compare_page(request, assignment_id):
             "username": version.submission.student.username,
             "filename": version.original_name,
         })
+    excluded_students = []
+    for version in excluded_versions:
+        profile = getattr(version.submission.student, "profile", None)
+        name = (profile.display_name if profile and profile.display_name else version.submission.student.username)
+        excluded_students.append({
+            "version_id": version.pk,
+            "name": name,
+            "username": version.submission.student.username,
+            "filename": version.original_name,
+        })
     return render(request, "plagiarism/web_compare.html", {
         "assignment": assignment,
         "students": students,
+        "excluded_students": excluded_students,
         "history": history,
         "selected": selected,
     })

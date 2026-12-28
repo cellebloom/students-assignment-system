@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.db.models import Max
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
@@ -70,7 +71,7 @@ class WorkflowTests(TestCase):
     def setUp(self):
         self.teacher = User.objects.create_user("teacher")
         self.student = User.objects.create_user("student")
-        self.course = Course.objects.create(code="C", name="课程", teacher=self.teacher, semester="1")
+        self.course = Course.objects.create(code="C", name="课程", teacher=self.teacher, semester="2026秋")
         self.assignment = Assignment.objects.create(
             course=self.course,
             created_by=self.teacher,
@@ -116,6 +117,270 @@ class WorkflowTests(TestCase):
         SubmissionVersion.objects.all().delete()
         with self.assertRaises(BusinessError):
             create_task(self.teacher, self.assignment, 0.8)
+
+    # ---- Stage 1 Compatibility Fix: code files vs document plagiarism ----
+
+    def _add_version(self, user, filename, sha_prefix="f"):
+        """Add a version and mark it as the student's latest, like a real upload."""
+        sub, _ = Submission.objects.get_or_create(
+            assignment=self.assignment, student=user, defaults={"latest_version_no": 1}
+        )
+        last_no = sub.versions.aggregate(Max("version_no"))["version_no__max"] or 0
+        version = SubmissionVersion.objects.create(
+            submission=sub,
+            version_no=last_no + 1,
+            original_name=filename,
+            file_path=filename,
+            file_size=10,
+            sha256=sha_prefix * 64,
+            submitted_at=timezone.now(),
+        )
+        sub.latest_version_no = version.version_no
+        sub.save(update_fields=["latest_version_no"])
+        return version
+
+    def test_mixed_submissions_skip_unsupported(self):
+        """T1: 2 txt + 2 py -> task pending; py items skipped with reason; txt comparable."""
+        student_c = User.objects.create_user("mixed_student_c")
+        student_d = User.objects.create_user("mixed_student_d")
+        # Supersede BOTH seeded txt versions with py uploads; add txt from two
+        # fresh students -> 2 py + 2 txt CURRENT.
+        self._add_version(self.student, "a.py")
+        self._add_version(User.objects.get(username="student2"), "b.py")
+        txt_c = self._add_version(student_c, "c.txt")
+        txt_d = self._add_version(student_d, "d.txt")
+        task = create_task(self.teacher, self.assignment, 0.8)
+        self.assertEqual(task.status, "pending")
+        skipped = task.items.filter(status="skipped")
+        self.assertEqual(skipped.count(), 2)
+        skipped_versions = {item.version.original_name for item in skipped}
+        self.assertEqual(skipped_versions, {"a.py", "b.py"})
+        for item in skipped:
+            self.assertTrue(item.error.startswith("unsupported_type"))
+        self.assertEqual(
+            {item.version_id for item in task.items.filter(status="pending")},
+            {txt_c.pk, txt_d.pk},
+        )
+        with patch("apps.plagiarism.services.absolute_file_path", return_value="a.txt"), \
+             patch("apps.plagiarism.services.extract_text", return_value="数据库事务保证一致性"):
+            run_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "completed")
+        # Skipped items stay immutable and never touch parse cache.
+        for item in task.items.filter(status="skipped"):
+            self.assertTrue(item.error.startswith("unsupported_type"))
+            self.assertIsNone(item.version.extracted_text)
+            self.assertEqual(item.version.parse_status, "pending")
+        self.assertEqual(
+            SimilarityResult.objects.filter(task=task).count(), 1,
+        )
+
+    def test_all_code_task_fails_immediately_with_skipped_details(self):
+        """T2: 2 py only -> task created as failed; all items skipped; API returns 201."""
+        from apps.plagiarism.urls import report
+
+        # Supersede the two seeded txt versions so only 2 py CURRENT exist
+        # (both seeded students re-upload; the old txt versions stay as history rows).
+        self._add_version(self.student, "a.py", sha_prefix="1")
+        student_b = User.objects.create_user("allcode_student_b")
+        self._add_version(student_b, "b.py", sha_prefix="2")
+        # The superseded seeded txt versions (student, student2) remain as the
+        # students' earlier versions; create_task only selects latest versions.
+        task = create_task(self.teacher, self.assignment, 0.8)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "failed")
+        self.assertIn("不足2份", task.error)
+        self.assertEqual(
+            {item.status for item in task.items.all()}, {"skipped"},
+        )
+        self.assertEqual(task.results.count(), 0)
+        data = report(task)
+        self.assertEqual(data["status"], "failed")
+        # 3 skipped: 2 unsupported py + 1 supported txt still latest
+        # (student's py supersedes their txt; student2's txt stays latest).
+        self.assertEqual(data["skipped_count"], 3)
+        self.assertEqual(data["comparable_count"], 0)
+        self.assertEqual(len(data["items"]), 3)
+        # Run API must refuse a failed task.
+        self.client.force_login(self.teacher)
+        response = self.client.post(f"/api/v1/plagiarism-tasks/{task.pk}/run/")
+        self.assertEqual(response.status_code, 409, response.content)
+
+    def test_single_comparable_plus_code_fails_immediately(self):
+        """T3: 1 txt + 2 py -> insufficient comparable submissions; no pending left."""
+        student_b = User.objects.create_user("single_c_student_b")
+        student_c = User.objects.create_user("single_c_student_c")
+        # Supersede BOTH seeded txt versions with py uploads; the only
+        # comparable CURRENT submission is the single txt added afterwards.
+        self._add_version(self.student, "a.py")
+        self._add_version(User.objects.get(username="student2"), "b.py")
+        txt_a = self._add_version(student_b, "b.txt")
+        py_c = self._add_version(student_c, "c.py")
+        task = create_task(self.teacher, self.assignment, 0.8)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "failed")
+        self.assertFalse(task.items.filter(status="pending").exists())
+        txt_item = task.items.get(version_id=txt_a.pk)
+        self.assertEqual(txt_item.status, "skipped")
+        self.assertTrue(txt_item.error.startswith("insufficient_comparable_submissions"))
+        for item in task.items.exclude(version_id=txt_a.pk):
+            self.assertTrue(item.error.startswith("unsupported_type"))
+        self.assertIsNotNone(txt_a.pk)
+        self.assertIsNotNone(py_c.pk)
+
+    def test_history_mixed_supported_and_unsupported(self):
+        """T5: HISTORY with txt + py -> supported compared, py skipped, history_count includes both."""
+        from apps.plagiarism.services import historical_versions
+
+        old_course = Course.objects.create(code="C", name="课程", teacher=self.teacher, semester="2025秋")
+        old_assignment = Assignment.objects.create(
+            course=old_course, created_by=self.teacher, title="往年作业",
+            deadline=timezone.now() - timedelta(days=1), status="published",
+        )
+        old_student = User.objects.create_user("old_student")
+        old_txt_sub = Submission.objects.create(assignment=old_assignment, student=old_student, latest_version_no=1)
+        old_txt = SubmissionVersion.objects.create(
+            submission=old_txt_sub, version_no=1, original_name="old.txt", file_path="old.txt",
+            file_size=10, sha256="1" * 64, submitted_at=timezone.now(),
+            extracted_text="往年提交的文本内容",
+        )
+        old_py = SubmissionVersion.objects.create(
+            submission=old_txt_sub, version_no=2, original_name="old.py", file_path="old.py",
+            file_size=10, sha256="2" * 64, submitted_at=timezone.now(),
+        )
+        old_txt_sub.latest_version_no = 2
+        old_txt_sub.save(update_fields=["latest_version_no"])
+        history = historical_versions(self.assignment)
+        # Dedup by (student, sha256) keeps only the latest version (old.py);
+        # the superseded old.txt is not a candidate.
+        self.assertNotIn(old_txt, history)
+        self.assertIn(old_py, history)
+        task = create_task(self.teacher, self.assignment, 0.8, include_history=True)
+        history_items = task.items.filter(scope="history")
+        self.assertEqual(history_items.count(), 1)
+        skipped_history = history_items.filter(version=old_py)
+        self.assertEqual(skipped_history.count(), 1)
+        self.assertEqual(skipped_history.get().status, "skipped")
+        self.assertTrue(skipped_history.get().error.startswith("unsupported_type"))
+        with patch("apps.plagiarism.services.absolute_file_path", return_value="a.txt"), \
+             patch("apps.plagiarism.services.extract_text", return_value="数据库事务保证一致性"):
+            run_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "completed")
+        skipped_history.get().refresh_from_db()
+        self.assertEqual(skipped_history.get().status, "skipped")
+        self.assertIsNone(old_py.extracted_text)
+
+    def test_report_skipped_and_comparable_counts(self):
+        """T1b/T4b: report exposes skipped_count/comparable_count.
+
+        Mixed CURRENT: student's py supersedes their txt, student2 keeps txt,
+        student_b adds txt -> 3 latest versions (1 unsupported + 2 supported).
+        """
+        student_b = User.objects.create_user("count_student_b")
+        self._add_version(self.student, "a.py")
+        self._add_version(student_b, "b.txt")
+        task = create_task(self.teacher, self.assignment, 0.8)
+        data = report(task)
+        self.assertEqual(data["skipped_count"], 1)
+        self.assertEqual(data["comparable_count"], 2)
+        # All-document regression: another assignment with only txt submissions.
+        student_c = User.objects.create_user("count_student_c")
+        student_d = User.objects.create_user("count_student_d")
+        other_assignment = Assignment.objects.create(
+            course=self.course, created_by=self.teacher, title="全文档作业",
+            deadline=timezone.now() + timedelta(days=1), status="published",
+        )
+        for user, sha in ((student_c, "c"), (student_d, "d")):
+            sub = Submission.objects.create(assignment=other_assignment, student=user, latest_version_no=1)
+            SubmissionVersion.objects.create(
+                submission=sub, version_no=1, original_name=f"{sha}.txt", file_path=f"{sha}.txt",
+                file_size=10, sha256=sha * 64, submitted_at=timezone.now(),
+            )
+        doc_task = create_task(self.teacher, other_assignment, 0.8)
+        doc_data = report(doc_task)
+        self.assertEqual(doc_data["skipped_count"], 0)
+        self.assertEqual(doc_data["comparable_count"], doc_data["current_count"])
+
+    def test_parse_status_untouched_for_skipped_versions(self):
+        """T14 cross-cutting: skipped versions never get parse cache writes.
+
+        Mixed assignment (py + txt seeded + 2 py) -> pending task with skipped
+        items, run to completion; skipped versions must keep parse_status.
+        """
+        student_b = User.objects.create_user("ps_student_b")
+        # Supersede student's seeded txt with py; keep student2's txt as comparable.
+        py_a = self._add_version(self.student, "a.py")
+        txt_b = self._add_version(student_b, "b.txt")
+        task = create_task(self.teacher, self.assignment, 0.8)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "pending")
+        with patch("apps.plagiarism.services.absolute_file_path", return_value="a.txt"), \
+             patch("apps.plagiarism.services.extract_text", return_value="数据库事务保证一致性"):
+            run_task(self.teacher, task)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "completed")
+        py_a.refresh_from_db()
+        txt_b.refresh_from_db()
+        self.assertEqual(py_a.parse_status, "pending")
+        self.assertIsNone(py_a.extracted_text)
+        self.assertEqual(txt_b.parse_status, "success")
+        self.assertEqual(txt_b.extracted_text, "数据库事务保证一致性")
+
+    def test_too_few_single_submission_still_rejected(self):
+        """T15: one CURRENT submission keeps the original min-count validation."""
+        from apps.plagiarism.models import PlagiarismTask as Task
+
+        SubmissionVersion.objects.all().delete()
+        before_tasks = Task.objects.count()
+        with self.assertRaises(BusinessError):
+            create_task(self.teacher, self.assignment, 0.8)
+        self.assertEqual(Task.objects.count(), before_tasks)
+
+    def test_api_too_few_returns_400_without_creating_task(self):
+        """T15 API: single submission -> HTTP 400, no task created."""
+        from apps.plagiarism.models import PlagiarismTask as Task
+
+        SubmissionVersion.objects.all().delete()
+        self.client.force_login(self.teacher)
+        before_tasks = Task.objects.count()
+        response = self.client.post(
+            f"/api/v1/assignments/{self.assignment.pk}/plagiarism-tasks/", {"threshold": 0.8}
+        )
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.json()["error"]["code"], "VALIDATION_ERROR")
+        self.assertEqual(Task.objects.count(), before_tasks)
+
+    def test_web_compare_page_filters_code_versions(self):
+        """T12: dropdown lists only extractable versions; excluded ones are reported."""
+        student_b = User.objects.create_user("webp_student_b")
+        py_a = self._add_version(self.student, "a.py")
+        txt_b = self._add_version(student_b, "b.txt")
+        self.client.force_login(self.teacher)
+        response = self.client.get(f"/assignments/{self.assignment.pk}/web-compare/")
+        self.assertEqual(response.status_code, 200)
+        page_ids = {student["version_id"] for student in response.context["students"]}
+        self.assertIn(txt_b.pk, page_ids)
+        self.assertNotIn(py_a.pk, page_ids)
+        excluded = {student["version_id"] for student in response.context["excluded_students"]}
+        self.assertIn(py_a.pk, excluded)
+        self.assertNotIn(txt_b.pk, excluded)
+
+    def test_web_compare_api_rejects_code_version(self):
+        """T13: API rejects unsupported version with explicit message; no task created."""
+        from apps.plagiarism.models import WebCompareTask
+
+        py_a = self._add_version(self.student, "a.py")
+        self.client.force_login(self.teacher)
+        before = WebCompareTask.objects.count()
+        response = self.client.post(
+            f"/api/v1/assignments/{self.assignment.pk}/web-compare/",
+            {"version_id": py_a.pk, "threshold": 0.8},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn("不支持", response.json()["error"]["message"])
+        self.assertEqual(WebCompareTask.objects.count(), before)
 
     def test_api_threshold(self):
         self.client.force_login(self.teacher)
