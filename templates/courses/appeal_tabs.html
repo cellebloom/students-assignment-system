@@ -1,0 +1,4 @@
+<nav class="nav nav-tabs mb-3" aria-label="申诉类型">
+  <a class="nav-link{% if appeal_kind == 'grade-appeals' %} active{% endif %}" {% if appeal_kind == 'grade-appeals' %}aria-current="page"{% endif %} href="{% url appeal_route 'grade-appeals' %}">成绩申诉</a>
+  <a class="nav-link{% if appeal_kind == 'review-appeals' %} active{% endif %}" {% if appeal_kind == 'review-appeals' %}aria-current="page"{% endif %} href="{% url appeal_route 'review-appeals' %}">查重申诉</a>
+</nav>

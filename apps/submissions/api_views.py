@@ -23,9 +23,11 @@ from .services import (
     list_versions,
     serialize_submission,
     serialize_teacher_submission,
+    serialize_unsubmitted_recipient,
     serialize_version,
     submission_stats,
     submit_version,
+    unsubmitted_recipients,
 )
 
 
@@ -38,8 +40,23 @@ class AssignmentSubmissionUploadView(APIView):
         assignment = get_assignment_or_404(assignment_id)
         queryset = list_submissions(request.user, assignment)
         paginator = StandardPagination()
-        page = paginator.paginate_queryset(queryset, request, view=self)
-        rows = [serialize_teacher_submission(item) for item in page]
+        if request.query_params.get("include_unsubmitted") == "true":
+            unsubmitted = unsubmitted_recipients(assignment)
+            submitted_count = queryset.count()
+            positions = paginator.paginate_queryset(range(submitted_count + unsubmitted.count()), request, view=self)
+            rows = []
+            if positions:
+                start, end = positions[0], positions[-1] + 1
+                if start < submitted_count:
+                    rows.extend(serialize_teacher_submission(item) for item in queryset[start:min(end, submitted_count)])
+                if end > submitted_count:
+                    rows.extend(
+                        serialize_unsubmitted_recipient(item)
+                        for item in unsubmitted[max(0, start - submitted_count):end - submitted_count]
+                    )
+        else:
+            page = paginator.paginate_queryset(queryset, request, view=self)
+            rows = [serialize_teacher_submission(item) for item in page]
         if get_role(request.user) != "teacher" or assignment.course.teacher_id != request.user.pk:
             for row in rows:
                 for field in ("grade_status", "grade_score", "review_status", "pending_appeal",

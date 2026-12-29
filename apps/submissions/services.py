@@ -92,6 +92,10 @@ def get_my_submission(user, assignment: Assignment):
     return Submission.objects.filter(assignment=assignment, student=user).first()
 
 
+def latest_valid_submission_versions():
+    return SubmissionVersion.objects.filter(is_valid=True, version_no=F("submission__latest_version_no"))
+
+
 def list_submissions(user, assignment: Assignment):
     """List submitted work for its course teacher, including former course members."""
     ensure_course_teacher(user, assignment.course)
@@ -148,6 +152,15 @@ def list_submissions(user, assignment: Assignment):
             )
         ).order_by("grading_order", "student__username", "pk")
     )
+
+
+def unsubmitted_recipients(assignment: Assignment):
+    submitted = Submission.objects.filter(
+        assignment=assignment, student_id=OuterRef("student_id"), latest_version_no__isnull=False,
+    )
+    return AssignmentRecipient.objects.filter(
+        assignment=assignment, status=RecipientStatus.REQUIRED,
+    ).filter(~Exists(submitted)).select_related("student__profile").order_by("student__username", "pk")
 
 
 def get_submission_or_404(submission_id: int) -> Submission:
@@ -561,6 +574,21 @@ def serialize_submission(submission: Submission | None) -> dict | None:
         "first_submitted_at": submission.first_submitted_at.isoformat() if submission.first_submitted_at else None,
         "latest_submitted_at": submission.latest_submitted_at.isoformat() if submission.latest_submitted_at else None,
         "latest_version": serialize_version(latest) if latest else None,
+    }
+
+
+def serialize_unsubmitted_recipient(recipient: AssignmentRecipient) -> dict:
+    return {
+        "submission_id": None,
+        "assignment_id": recipient.assignment_id,
+        "student_id": recipient.student_id,
+        "student_username": recipient.student.get_username(),
+        "student_name": get_display_name(recipient.student),
+        "status": SubmissionStatus.NOT_SUBMITTED,
+        "latest_version_no": None,
+        "first_submitted_at": None,
+        "latest_submitted_at": None,
+        "latest_version": None,
     }
 
 

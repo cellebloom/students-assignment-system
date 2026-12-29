@@ -69,7 +69,7 @@ class TeacherSubmissionReviewTests(TestCase):
         self.assertEqual(stats["submission_rate"], 1.0)
         home = self.client.get("/home/")
         entry = home.context["teacher_course_summaries"][0]["assignments"][0]
-        self.assertEqual((entry["required_count"], entry["received_count"], entry["completion_rate"]), (1, 1, 100))
+        self.assertEqual((entry["required_count"], entry["received_count"]), (1, 1))
 
     def test_teacher_lists_latest_work_with_student_identity(self):
         self.client.force_login(self.teacher)
@@ -85,6 +85,24 @@ class TeacherSubmissionReviewTests(TestCase):
         self.assertEqual(item["latest_version"]["original_name"], "最终作业.txt")
         self.assertEqual(item["status"], "submitted")
         self.assertNotIn("file_path", item["latest_version"])
+
+    def test_roster_includes_required_unsubmitted_students_after_all_submissions(self):
+        exempt = User.objects.create_user("exempt_student")
+        CourseMember.objects.create(course=self.course, user=exempt)
+        AssignmentRecipient.objects.create(assignment=self.assignment, student=exempt, status=RecipientStatus.EXEMPT)
+        self.client.force_login(self.teacher)
+        params = {"include_unsubmitted": "true", "page_size": 1}
+        first_page = self.client.get(self.url, params).json()["data"]
+        self.assertEqual(first_page["total"], 2)
+        self.assertEqual(first_page["items"][0]["student_id"], self.student.pk)
+        second_page = self.client.get(self.url, {**params, "page": 2}).json()["data"]
+        row = second_page["items"][0]
+        self.assertEqual(row["student_id"], self.other_student.pk)
+        self.assertEqual(row["status"], "not_submitted")
+        self.assertIsNone(row["submission_id"])
+        self.assertIsNone(row["latest_version"])
+        self.client.force_login(self.student)
+        self.assertEqual(self.client.get(self.url, params).status_code, 403)
 
     def test_teacher_can_read_history_and_download_both_versions(self):
         self.client.force_login(self.teacher)
@@ -157,7 +175,7 @@ class TeacherSubmissionReviewTests(TestCase):
     def test_page_offers_teacher_review_and_student_upload_label(self):
         self.client.force_login(self.teacher)
         response = self.client.get(f"/assignments/{self.assignment.pk}/?tab=submissions")
-        self.assertContains(response, "学生提交的作业")
+        self.assertContains(response, "学生提交名单")
         self.assertContains(response, 'id="submission-rows"')
         self.assertNotContains(response, 'id="upload-form"')
         self.client.force_login(self.student)

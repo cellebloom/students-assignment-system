@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}我的申诉 · 作业管理系统{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>我的申诉</h1></div>
+{% include "courses/appeal_tabs.html" %}
+<section class="panel">
+  {% if appeal_rows %}
+  <div class="table-responsive">
+    <table class="table align-middle">
+      <thead><tr><th scope="col">作业</th><th scope="col">课程</th><th scope="col">申诉时间</th><th scope="col">状态</th><th scope="col">详情</th></tr></thead>
+      <tbody>
+        {% for row in appeal_rows %}
+        <tr>
+          <td>{{ row.assignment.title }} <span class="text-muted">v{{ row.version.version_no }}</span></td>
+          <td>{{ row.assignment.course.name }} · {{ row.assignment.course.semester }}</td>
+          <td>{{ row.appeal.created_at|date:"Y-m-d H:i" }}</td>
+          <td>{% if row.appeal.resolved_at %}<span class="status-pill muted">已处理</span>{% else %}<span class="status-pill amber">待处理</span>{% endif %}</td>
+          <td>
+            <details>
+              <summary>查看详情</summary>
+              <p class="mb-2 mt-2"><strong>申诉理由</strong><br>{{ row.appeal.reason|linebreaksbr }}</p>
+              {% if row.appeal.resolved_at %}
+              {% if is_review_appeal and row.appeal.outcome %}<p class="mb-2">{{ row.appeal.get_outcome_display }}{% if row.appeal.outcome_detail %} · {{ row.appeal.outcome_detail }}{% endif %}</p>{% endif %}
+              {% if row.appeal.reply %}<p class="mb-0"><strong>教师回复</strong><br>{{ row.appeal.reply|linebreaksbr }}</p>{% endif %}
+              {% endif %}
+            </details>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if appeal_page.has_other_pages %}
+  <div class="list-pagination">
+    <span>第 {{ appeal_page.number }} / {{ appeal_page.paginator.num_pages }} 页</span>
+    <div>
+      {% if appeal_page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ appeal_page.previous_page_number }}">上一页</a>{% endif %}
+      {% if appeal_page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ appeal_page.next_page_number }}">下一页</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="empty-state">暂无{% if is_review_appeal %}查重{% else %}成绩{% endif %}申诉</div>
+  {% endif %}
+</section>
+{% endblock %}

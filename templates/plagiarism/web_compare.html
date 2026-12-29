@@ -1,22 +1,12 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}网上比对 · {{ assignment.title }}{% endblock %}
+{% block main_class %} assignment-workspace{% endblock %}
 {% block content %}
-<nav aria-label="breadcrumb"><ol class="breadcrumb">
-  <li class="breadcrumb-item"><a href="{% url 'course-list' %}">我的课程</a></li>
-  <li class="breadcrumb-item"><a href="{% url 'course-detail' assignment.course_id %}">{{ assignment.course.name }}</a></li>
-  <li class="breadcrumb-item active">{{ assignment.title }}</li>
-</ol></nav>
-{% include "assignments/assignment_tabs.html" with is_teacher=True active_tab='web' %}
-<h1 class="assignment-title mb-3">{{ assignment.title }}</h1>
+{% include "assignments/assignment_header.html" with is_teacher=True active_tab='web' %}
 
 <section class="card mb-3">
   <div class="card-body">
-    <p class="text-muted mb-2">
-      把学生提交的最长句子上网检索，按“句子中的有效词有多少出现在搜索结果标题/摘要里”给出占比。
-      这是段落级预警，不是全网全文比对，也不能作为抄袭认定依据。
-      仅支持 TXT/MD/DOCX/PDF；代码等不支持类型的提交不在下拉列表中。
-    </p>
     {% if excluded_students %}
     <div class="alert alert-warning py-2 small">
       以下 {{ excluded_students|length }} 份提交不支持文本解析，未列入检索范围：
@@ -42,7 +32,12 @@
         <button id="run-web-compare" type="button" class="btn btn-primary" {% if not students or assignment.status == 'draft' %}disabled{% endif %}>开始网上比对</button>
       </div>
     </div>
-    <p class="small text-muted mt-2 mb-0">每个版本最多检索 6 个句子；搜索服务不可用或限流时任务会标记为失败并显示原因，不会显示成“没有相似”。结果按来源网址聚合，同一网址的多个命中合并为一个来源。</p>
+    <p class="small text-muted mt-3 mb-1">
+      把学生提交的最长句子上网检索，按“句子中的有效词有多少出现在搜索结果标题/摘要里”给出占比。
+      这是段落级预警，不是全网全文比对，也不能作为抄袭认定依据。
+      仅支持 TXT/MD/DOCX/PDF；代码等不支持类型的提交不在下拉列表中。
+    </p>
+    <p class="small text-muted mb-0">每个版本最多检索 6 个句子；搜索服务不可用或限流时任务会标记为失败并显示原因，不会显示成“没有相似”。结果按来源网址聚合，同一网址的多个命中合并为一个来源。</p>
   </div>
 </section>
 

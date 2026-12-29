@@ -137,13 +137,13 @@ class DashboardTests(TestCase):
         self.assertEqual(first["assignment"], self.published)
         self.assertEqual(first["received_count"], 1)
         self.assertEqual(first["required_count"], 1)
-        self.assertEqual(first["completion_rate"], 100)
         self.assertEqual(second["assignment"], second_assignment)
         self.assertEqual(second["received_count"], 0)
         self.assertEqual(second["required_count"], 1)
         self.assertContains(response, "已发布题目")
         self.assertContains(response, "第二份课程作业")
         self.assertContains(response, "查看提交名单")
+        self.assertNotContains(response, 'class="submission-progress"')
 
     def test_assignment_list_status_filter_for_teacher(self):
         self.client.force_login(self.teacher)
@@ -250,14 +250,27 @@ class DashboardTests(TestCase):
         decision = ReviewDecision.objects.create(result=result, version=version, reviewer=self.teacher,
                                                  status="confirmed", treatment="resubmit", reason="r")
         ReviewAppeal.objects.create(decision=decision, reason="申诉")
+        Grade.objects.create(version=other_version, graded_by=self.teacher, score=82, status="draft")
+        Assignment.objects.filter(pk=self.published.pk).update(deadline=timezone.now() - timedelta(days=1))
         self.client.force_login(self.teacher)
         response = self.client.get("/home/")
         self.assertEqual(response.context["teacher_pending_grade_count"], 1)
         self.assertEqual(response.context["teacher_pending_appeal_count"], 1)
         self.assertEqual(response.context["teacher_pending_review_appeal_count"], 1)
-        self.assertContains(response, "成绩草稿")
+        self.assertNotContains(response, "成绩草稿")
+        self.assertNotContains(response, "<h3>课程管理</h3>", html=True)
+        self.assertNotContains(response, "<h3>作业管理</h3>", html=True)
+        self.assertContains(response, "/home/tasks/pending-grades/")
+        queue = self.client.get("/home/tasks/pending-grades/")
+        self.assertEqual(list(queue.context["task_page"]), [self.published])
+        self.assertContains(queue, f"/assignments/{self.published.pk}/?tab=submissions")
+        pending_list = self.client.get("/assignments/", {"status": "pending-grades"})
+        self.assertEqual(list(pending_list.context["assignment_page"]), [self.published])
+        self.assertContains(pending_list, '<span class="status-pill amber">待批改</span>', html=True)
+        self.assertContains(response, "个人主页")
+        self.assertContains(response, "申诉处理")
+        self.assertNotContains(response, "我的申诉")
         for kind, detail_url in (
-            ("draft-grades", f"/versions/{version.pk}/grade/"),
             ("grade-appeals", f"/versions/{version.pk}/grade/"),
             ("review-appeals", f"/plagiarism-results/{result.pk}/review/"),
         ):
@@ -267,12 +280,51 @@ class DashboardTests(TestCase):
                 queue = self.client.get(url)
                 self.assertContains(queue, self.published.title)
                 self.assertContains(queue, detail_url)
+                self.assertContains(queue, "/home/tasks/grade-appeals/")
+                self.assertContains(queue, "/home/tasks/review-appeals/")
+        self.assertEqual(self.client.get("/appeals/grade-appeals/").status_code, 403)
+        Grade.objects.filter(pk=grade.pk).update(status=Grade.Status.PUBLISHED, published_at=timezone.now())
+        self.assertEqual(self.client.get("/home/").context["teacher_pending_grade_count"], 1)
+        self.assertEqual(list(self.client.get("/assignments/", {"status": "graded"}).context["assignment_page"]), [])
+        Grade.objects.filter(version=other_version).update(status=Grade.Status.PUBLISHED, published_at=timezone.now())
+        self.assertEqual(self.client.get("/home/").context["teacher_pending_grade_count"], 1)
+        decision.status = "withdrawn"
+        decision.save(update_fields=["status"])
+        completed_home = self.client.get("/home/")
+        self.assertEqual(completed_home.context["teacher_pending_grade_count"], 0)
+        self.assertEqual(completed_home.context["teacher_course_summaries"][0]["assignments"], [])
+        self.assertEqual(list(self.client.get("/home/tasks/pending-grades/").context["task_page"]), [])
+        graded_list = self.client.get("/assignments/", {"status": "graded"})
+        self.assertEqual(list(graded_list.context["assignment_page"]), [self.published])
+        self.assertContains(graded_list, '<span class="status-pill muted">已批改</span>', html=True)
+        SubmissionVersion.objects.create(
+            submission=other_sub, version_no=2, original_name="updated.txt", file_path="updated.txt",
+            file_size=1, sha256="c" * 64, submitted_at=timezone.now(),
+        )
+        Submission.objects.filter(pk=other_sub.pk).update(latest_version_no=2)
+        reopened_home = self.client.get("/home/")
+        self.assertEqual(reopened_home.context["teacher_pending_grade_count"], 1)
+        reopened = reopened_home.context["teacher_course_summaries"][0]["assignments"]
+        self.assertEqual([(row["assignment"].pk, row["assignment"].overview_status) for row in reopened],
+                         [(self.published.pk, "待批改")])
         self.client.force_login(self.student)
+        self.assertEqual(self.client.get("/home/tasks/pending-grades/").status_code, 403)
         self.assertEqual(self.client.get("/home/tasks/grade-appeals/").status_code, 403)
         Assignment.objects.filter(pk=self.published.pk).update(deadline=timezone.now() - timedelta(days=1))
+        decision.status = "confirmed"
         decision.resubmit_deadline = timezone.now() + timedelta(days=2)
-        decision.save(update_fields=["resubmit_deadline"])
+        decision.save(update_fields=["status", "resubmit_deadline"])
         student_home = self.client.get("/home/")
+        self.assertContains(student_home, "我的申诉")
+        self.assertNotContains(student_home, "申诉处理")
+        other_grade = Grade.objects.get(version=other_version)
+        Appeal.objects.create(grade=other_grade, reason="另一位学生的理由", original_score=82)
+        self.assertContains(self.client.get("/appeals/grade-appeals/"), "理由")
+        self.assertNotContains(self.client.get("/appeals/grade-appeals/"), "另一位学生的理由")
+        self.assertContains(self.client.get("/appeals/review-appeals/"), self.published.title)
+        self.client.force_login(other_username)
+        self.assertNotContains(self.client.get("/appeals/review-appeals/"), self.published.title)
+        self.client.force_login(self.student)
         upcoming = student_home.context["student_upcoming_assignments"]
         self.assertEqual(upcoming, [self.published])
         self.assertEqual(upcoming[0].action_deadline, decision.resubmit_deadline)

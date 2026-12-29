@@ -5,21 +5,48 @@
   <h1>{{ task_title }}</h1>
   <a class="btn btn-outline-primary" href="{% url 'dashboard' %}">返回首页</a>
 </div>
+{% if appeal_kind %}{% include "courses/appeal_tabs.html" %}{% endif %}
 <section class="panel">
-  {% if task_rows %}
+  {% if task_rows or task_page.object_list %}
   <div class="table-responsive">
     <table class="table align-middle mb-0">
-      <thead><tr><th scope="col">作业</th><th scope="col">课程</th><th scope="col">学生</th><th scope="col">版本</th><th scope="col">操作</th></tr></thead>
+      <thead><tr><th scope="col">作业</th><th scope="col">课程</th>{% if show_assignment_queue %}<th scope="col">截止时间</th>{% else %}<th scope="col">学生</th><th scope="col">版本</th>{% if show_followup_queue %}<th scope="col">提交时间</th><th scope="col">类型</th>{% endif %}{% endif %}<th scope="col">操作</th></tr></thead>
       <tbody>
+        {% if show_assignment_queue %}
+        {% for assignment in task_page %}
+        <tr class="assignment-row position-relative">
+          <td>{{ assignment.title }}</td>
+          <td>{{ assignment.course.name }} · {{ assignment.course.semester }}</td>
+          <td>{{ assignment.deadline|date:"Y-m-d H:i" }}</td>
+          <td><a class="btn btn-sm btn-outline-primary text-nowrap stretched-link" href="{% url 'assignment-detail' assignment.pk %}?tab=submissions" aria-label="查看 {{ assignment.title }} 的提交名单">查看提交名单</a></td>
+        </tr>
+        {% endfor %}
+        {% elif show_followup_queue %}
+        {% for version in task_page %}
+        <tr class="assignment-row position-relative">
+          <td>{{ version.submission.assignment.title }}</td>
+          <td>{{ version.submission.assignment.course.name }} · {{ version.submission.assignment.course.semester }}</td>
+          <td>{{ version.submission.student.profile.display_name|default:version.submission.student.username }}</td>
+          <td>v{{ version.version_no }}</td>
+          <td>{{ version.submitted_at|date:"Y-m-d H:i" }}</td>
+          <td>
+            {% if version.after_deadline %}<span class="status-pill red">截止后提交</span>{% endif %}
+            {% if version.requested_resubmission %}<span class="status-pill blue">按要求重交</span>{% elif version.version_no > 1 %}<span class="status-pill blue">重新提交</span>{% endif %}
+          </td>
+          <td><a class="btn btn-sm btn-outline-primary text-nowrap stretched-link" href="{% url 'grade-page' version.pk %}" aria-label="查看 {{ version.submission.student.profile.display_name|default:version.submission.student.username }} 的提交">查看提交</a></td>
+        </tr>
+        {% endfor %}
+        {% else %}
         {% for row in task_rows %}
-        <tr>
-          <td><a href="{% url 'assignment-detail' row.assignment.pk %}">{{ row.assignment.title }}</a></td>
+        <tr class="assignment-row position-relative">
+          <td>{{ row.assignment.title }}</td>
           <td>{{ row.assignment.course.name }} · {{ row.assignment.course.semester }}</td>
           <td>{{ row.student_name }}</td>
           <td>v{{ row.version_no }}</td>
-          <td><a class="btn btn-sm btn-outline-primary text-nowrap" href="{{ row.detail_url }}">{{ row.detail_label }}</a></td>
+          <td><a class="btn btn-sm btn-outline-primary text-nowrap stretched-link" href="{{ row.detail_url }}" aria-label="{{ row.detail_label }} · {{ row.assignment.title }} · {{ row.student_name }}">{{ row.detail_label }}</a></td>
         </tr>
         {% endfor %}
+        {% endif %}
       </tbody>
     </table>
   </div>

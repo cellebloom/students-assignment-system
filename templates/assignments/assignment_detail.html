@@ -3,25 +3,7 @@
 {% block title %}{{ assignment.title }}{% endblock %}
 {% block main_class %} assignment-workspace{% endblock %}
 {% block content %}
-<nav aria-label="breadcrumb">
-  <ol class="breadcrumb">
-    <li class="breadcrumb-item"><a href="{% url 'course-list' %}">我的课程</a></li>
-    <li class="breadcrumb-item"><a href="{% url 'course-detail' course.id %}">{{ course.name }}</a></li>
-  </ol>
-</nav>
-
-<header class="card assignment-header">
-  <div class="assignment-heading">
-    <h1 class="assignment-title mb-0">{{ assignment.title }}</h1>
-    {% if is_teacher and active_tab == 'view' %}
-    <div class="assignment-heading-actions">
-        {% if assignment.status == 'draft' %}<button type="button" class="btn btn-sm btn-outline-primary" id="btn-edit-assignment">编辑作业</button>{% endif %}
-        {% if assignment.status == 'published' %}<button type="button" class="btn btn-sm btn-outline-danger" id="btn-close-assignment">关闭作业</button>{% endif %}
-    </div>
-    {% endif %}
-  </div>
-  {% include "assignments/assignment_tabs.html" %}
-</header>
+{% include "assignments/assignment_header.html" %}
 
 <div id="page-alert" class="alert d-none" role="alert"></div>
 
@@ -111,7 +93,7 @@
 {% endif %}
 <div class="card mb-3">
   <div class="card-header d-flex justify-content-between align-items-center">
-    <span>学生提交的作业</span>
+    <span>学生提交名单</span>
     <button type="button" class="btn btn-sm btn-outline-secondary" id="refresh-submissions">刷新提交</button>
   </div>
   <div class="table-responsive">
@@ -208,5 +190,5 @@ window.ASSIGNMENT_ID = {{ assignment.id }};
 window.IS_TEACHER = {{ is_teacher|yesno:"true,false" }};
 window.ASSIGNMENT_STATUS = "{{ assignment.status }}";
 </script>
-<script src="{% static 'js/assignment_detail.js' %}?v=submission-receipt-1"></script>
+<script src="{% static 'js/assignment_detail.js' %}?v=submission-roster-1"></script>
 {% endblock %}

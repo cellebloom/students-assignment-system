@@ -23,7 +23,10 @@
         $('#grading-progress').text('应交 ' + data.required + ' 人 · 已交 ' + data.submitted + ' 人 · 待批改 ' + data.ungraded +
           ' 人 · 待重交 ' + data.awaiting_resubmission + ' 人 · 重交逾期 ' + data.resubmission_overdue +
           ' 人 · 已评分待发布 ' + data.drafts + ' 人 · 已发布 ' + data.published + ' 人');
-        $('#publish-all-grades').prop('disabled', !data.drafts);
+        $('#publish-all-grades').prop('disabled', data.all_published || !data.drafts)
+          .toggleClass('btn-success', !data.all_published)
+          .toggleClass('btn-outline-secondary', data.all_published)
+          .text(data.all_published ? '成绩已全部发布' : '统一发布成绩');
       }).catch(function (err) { Api.showAlert('#page-alert', err.message); });
   }
   var versionPage = 1;
@@ -40,12 +43,19 @@
   function loadSubmissions(page) {
     $('#submission-prev, #submission-next, #refresh-submissions').prop('disabled', true);
     $('#submission-rows').html('<tr><td colspan="8" class="text-muted p-3">加载中…</td></tr>');
-    Api.get('/api/v1/assignments/' + assignmentId + '/submissions/', { page: page || 1 })
+    Api.get('/api/v1/assignments/' + assignmentId + '/submissions/', { page: page || 1, include_unsubmitted: true })
       .then(function (data) {
         submissionPage = data.page;
         updatePager('submission', data);
         var rows = data.items || [];
         $('#submission-rows').html(rows.length ? rows.map(function (item) {
+          if (!item.submission_id) {
+            return '<tr>' +
+              '<td>' + Api.escape(item.student_name) + '</td>' +
+              '<td>' + Api.escape(item.student_username) + '</td>' +
+              '<td><span class="status-pill amber">未提交</span></td>' +
+              '<td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>';
+          }
           var latest = item.latest_version;
           var download = latest ? '/api/v1/versions/' + latest.version_id + '/download/' : '';
           var waiting = item.resubmission_status === 'waiting' || item.resubmission_status === 'overdue';
@@ -61,21 +71,21 @@
             '<td><strong>' + Api.escape(gradingLabel) + '</strong>' +
               (waiting && item.resubmit_deadline ? '<div class="small text-muted">重交截止 ' +
                 Api.escape(Api.formatDateTime(item.resubmit_deadline, false)) + '</div>' : '') +
-              (item.pending_appeal ? '<div class="small text-danger">待处理申诉</div>' : '') +
-              (item.status === 'late' ? '<div class="small text-muted">迟交</div>' : '') + '</td>' +
+              (item.pending_appeal ? '<div class="small text-danger">待处理申诉</div>' : '') + '</td>' +
             '<td>' + reviewBadge(item) + '</td>' +
             '<td>' + Api.escape(waiting || item.grade_score == null ? '—' : item.grade_score) + '</td>' +
             '<td>' + (latest ? '<a href="' + download + '">' + Api.escape(latest.original_name) +
               '</a><div class="small text-muted">v' + Api.escape(latest.version_no) + ' · ' +
               Api.formatBytes(latest.file_size) + '</div>' +
               (versionNote ? '<div class="small text-primary">' + Api.escape(versionNote) + '</div>' : '') : '暂无有效文件') + '</td>' +
-            '<td>' + Api.escape(Api.formatDateTime(item.latest_submitted_at)) + '</td>' +
+            '<td>' + Api.escape(Api.formatDateTime(item.latest_submitted_at)) +
+              (item.status === 'late' ? ' <span class="status-pill red">迟交</span>' : '') + '</td>' +
             '<td class="text-nowrap">' + (latest ? '<a class="btn btn-sm btn-outline-primary me-1" href="' +
               download + '">下载作业</a>' : '') +
             (latest && !waiting ? '<a class="btn btn-sm btn-primary me-1" href="/versions/' + latest.version_id + '/grade/">批改</a>' : '') +
             '<button type="button" class="btn btn-sm btn-outline-secondary view-versions" data-submission-id="' +
               item.submission_id + '">历史版本</button></td></tr>';
-        }).join('') : '<tr><td colspan="8" class="text-muted p-3">暂无学生提交作业</td></tr>');
+        }).join('') : '<tr><td colspan="8" class="text-muted p-3">暂无应交学生或提交记录</td></tr>');
       })
       .catch(function (err) {
         $('#submission-rows').html('<tr><td colspan="8" class="text-muted p-3">加载失败，请点击“刷新提交”重试</td></tr>');
@@ -254,7 +264,7 @@
       loadSubmissions();
       if ($('#grading-progress').length) loadGradingProgress();
       $('#publish-all-grades').on('click', function () {
-        if (!progress || !progress.drafts || !confirm('确认统一发布 ' + progress.drafts + ' 份成绩？仍有 ' + progress.ungraded + ' 人待批改。')) return;
+        if (!progress || progress.all_published || !progress.drafts || !confirm('确认统一发布 ' + progress.drafts + ' 份成绩？仍有 ' + progress.ungraded + ' 人待批改。')) return;
         $(this).prop('disabled', true);
         Api.post('/api/v1/assignments/' + assignmentId + '/grades/publish/', {})
           .then(function (data) {

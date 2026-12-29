@@ -1,26 +1,13 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}作业查重 · {{ assignment.title }}{% endblock %}
-{% block main_class %} comparison-main{% endblock %}
+{% block main_class %} assignment-workspace{% endblock %}
 {% block content %}
-<nav aria-label="breadcrumb"><ol class="breadcrumb">
-  <li class="breadcrumb-item"><a href="{% url 'course-list' %}">我的课程</a></li>
-  <li class="breadcrumb-item"><a href="{% url 'course-detail' assignment.course_id %}">{{ assignment.course.name }}</a></li>
-  <li class="breadcrumb-item active">{{ assignment.title }}</li>
-</ol></nav>
-{% include "assignments/assignment_tabs.html" with is_teacher=True active_tab='plagiarism' %}
-<h1 class="assignment-title mb-3">{{ assignment.title }}</h1>
+{% include "assignments/assignment_header.html" with is_teacher=True active_tab='plagiarism' %}
 <section class="card mb-3">
   <div class="card-body">
-    <p class="text-muted">有效提交 {{ submitted_count }} 份提交{% if comparable_count is not None %} · 可文本比较 {{ comparable_count }} 份提交{% endif %}</p>
-    <p class="small text-muted mb-0">文本查重仅支持 TXT/MD/DOCX/PDF；代码等不支持类型的提交将被排除并注明。</p>
-    <div class="d-flex flex-wrap align-items-end gap-3">
-      <div>
-        <label for="threshold" class="form-label">相似度提醒阈值（%）</label>
-        <input id="threshold" class="form-control" type="number" value="80" min="0" max="100" step="1" required>
-      </div>
-      <button id="run-check" type="button" class="btn btn-primary" {% if assignment.status == 'draft' %}disabled{% endif %}>新建并执行查重</button>
-      <div>
+    <div class="row g-2 align-items-end">
+      <div class="col-md-5">
         <label class="form-label" for="history-range">查重范围</label>
         <select class="form-select" id="history-range">
           <option value="">仅本次作业</option>
@@ -28,7 +15,16 @@
           <option value="all">本次作业 + 全部历史</option>
         </select>
       </div>
+      <div class="col-auto">
+        <label for="threshold" class="form-label">相似度提醒阈值（%）</label>
+        <input id="threshold" class="form-control" type="number" value="80" min="0" max="100" step="1" required>
+      </div>
+      <div class="col-auto">
+        <button id="run-check" type="button" class="btn btn-primary" {% if assignment.status == 'draft' %}disabled{% endif %}>新建并执行查重</button>
+      </div>
     </div>
+    <p class="small text-muted mt-3 mb-1">有效提交 {{ submitted_count }} 份{% if comparable_count is not None %} · 可文本比较 {{ comparable_count }} 份{% endif %}</p>
+    <p class="small text-muted mb-0">支持 TXT、MD、DOCX 和 PDF，其他格式会在结果中列出。</p>
     {% if assignment.exact_match_treatment %}<p class="small text-muted mt-2 mb-0">全文相同会自动{{ assignment.get_exact_match_treatment_display }}。</p>{% endif %}
     {% if assignment.status == 'draft' %}<p class="text-muted mt-2 mb-0">发布作业后可执行查重。</p>{% endif %}
   </div>

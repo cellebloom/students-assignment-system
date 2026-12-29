@@ -6,7 +6,7 @@
   <meta name="csrf-token" content="{{ csrf_token }}">
   <title>{% block title %}作业提交与查重系统{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=submission-receipt-2">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=submission-roster-1">
 </head>
 <body class="{% if not user.is_authenticated %}login-page{% endif %}">
 <header class="site-header">
@@ -19,7 +19,24 @@
       <a href="{% url 'assignment-list' %}" class="{% if request.resolver_match.url_name == 'assignment-list' or request.resolver_match.url_name == 'assignment-detail' %}active{% endif %}"><span>▧</span> 作业列表</a>
       {% if is_admin %}<a href="{% url 'admin-accounts' %}" class="{% if request.resolver_match.url_name == 'admin-accounts' %}active{% endif %}"><span>⚙</span> 账号管理</a><a href="{% url 'audit-logs' %}" class="{% if request.resolver_match.url_name == 'audit-logs' %}active{% endif %}"><span>▤</span> 操作日志</a>{% endif %}
     </div>
-    <div class="nav-account"><span class="avatar">{{ user.profile.display_name|default:user.username|slice:":1" }}</span><a class="account-name text-body" href="{% url 'profile' %}">{{ user.profile.display_name|default:user.username }}<small>个人中心</small></a><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="logout-button" type="submit">退出</button></form></div>
+    <div class="nav-account">
+      <div class="dropdown">
+        <button id="account-menu" class="account-toggle dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+          <span class="avatar" aria-hidden="true">{{ user.profile.display_name|default:user.username|slice:":1" }}</span>
+          <span class="account-name">{{ user.profile.display_name|default:user.username }}</span>
+          <span class="visually-hidden">账号菜单</span>
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="account-menu">
+          <li><a class="dropdown-item" href="{% url 'profile' %}">个人主页</a></li>
+          {% if nav_role == 'teacher' %}
+          <li><a class="dropdown-item" href="{% url 'teaching-tasks' 'grade-appeals' %}">申诉处理</a></li>
+          {% elif nav_role == 'student' %}
+          <li><a class="dropdown-item" href="{% url 'my-appeals' 'grade-appeals' %}">我的申诉</a></li>
+          {% endif %}
+        </ul>
+      </div>
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="logout-button" type="submit">退出</button></form>
+    </div>
     {% endif %}
   </nav>
 </header>

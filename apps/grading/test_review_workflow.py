@@ -92,6 +92,45 @@ class ReviewBatchWorkflowTests(TestCase):
         self.assertEqual(self.client.post(self.batch_url).json()["data"]["count"], 1)
         self.assertEqual(Grade.objects.get().status, "published")
         self.assertEqual(self.client.post(self.batch_url).json()["data"]["count"], 0)
+        self.assertFalse(self.client.get(self.batch_url).json()["data"]["all_published"])
+        save_grade(self.teacher, self.versions[0].pk, 85, "")
+        save_grade(self.teacher, self.versions[1].pk, 86, "")
+        self.assertEqual(self.client.post(self.batch_url).json()["data"]["count"], 2)
+        self.assertTrue(self.client.get(self.batch_url).json()["data"]["all_published"])
+
+    def test_received_followups_distinguish_late_and_requested_resubmissions(self):
+        deadline = timezone.now() - timedelta(hours=1)
+        self.assignment.deadline = deadline
+        self.assignment.late_policy = "allow"
+        self.assignment.save(update_fields=["deadline", "late_policy"])
+        SubmissionVersion.objects.filter(pk__in=[self.versions[0].pk, self.versions[2].pk]).update(
+            submitted_at=deadline - timedelta(hours=1),
+        )
+        decide(self.teacher, self.result, self.versions[0].pk, "confirmed", "要求重交", "resubmit",
+               timezone.now() + timedelta(days=1))
+        resubmitted = SubmissionVersion.objects.create(
+            submission=self.versions[0].submission, version_no=2, original_name="v2.txt",
+            file_path="v2.txt", file_size=1, sha256="b" * 64, submitted_at=deadline - timedelta(minutes=10),
+        )
+        Submission.objects.filter(pk=resubmitted.submission_id).update(latest_version_no=2)
+        self.client.force_login(self.teacher)
+        queue_url = reverse("teaching-tasks", args=["followup-submissions"])
+        home = self.client.get("/home/")
+        card = next(card for card in home.context["teacher_task_cards"] if card["kind"] == "followup-submissions")
+        result = self.client.get(queue_url)
+        rows = list(result.context["task_page"])
+        self.assertEqual(card["count"], 2)
+        self.assertEqual(
+            {row.pk: (row.after_deadline, row.requested_resubmission) for row in rows},
+            {self.versions[1].pk: (True, False), resubmitted.pk: (False, True)},
+        )
+        self.assertContains(result, "截止后提交")
+        self.assertContains(result, "按要求重交")
+        SubmissionVersion.objects.filter(pk=resubmitted.pk).update(submitted_at=timezone.now())
+        rows = {row.pk: row for row in self.client.get(queue_url).context["task_page"]}
+        self.assertTrue(rows[resubmitted.pk].after_deadline and rows[resubmitted.pk].requested_resubmission)
+        self.client.force_login(self.students[0])
+        self.assertEqual(self.client.get(queue_url).status_code, 403)
 
     @patch("apps.plagiarism.services.absolute_file_path", return_value=None)
     def test_exact_match_auto_zero_requires_equal_text_and_is_reversible(self, _path):

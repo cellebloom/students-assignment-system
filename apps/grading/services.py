@@ -7,7 +7,7 @@ from apps.accounts.services import get_role
 from apps.assignments.services import ensure_assignment_access
 from apps.audit.services import log_operation
 from apps.plagiarism.review import resubmission_decisions
-from apps.submissions.services import get_version_or_404
+from apps.submissions.services import get_version_or_404, latest_valid_submission_versions
 from config.api import BusinessError, ConflictError, NotFoundError, PermissionError
 
 from .models import Appeal, Grade
@@ -119,32 +119,46 @@ def resolve_appeal(actor, grade_id, appeal_id, reply, request=None):
     return appeal
 
 
+def grading_submission_versions():
+    decisions = resubmission_decisions().filter(version_id=OuterRef("pk"))
+    return latest_valid_submission_versions().annotate(requires_resubmission=Exists(decisions))
+
+
 def gradable_latest_versions(assignment):
-    return Grade.objects.filter(
-        version__submission__assignment=assignment, version__is_valid=True,
-        version__version_no=F("version__submission__latest_version_no"),
-    ).filter(~Exists(resubmission_decisions().filter(version_id=OuterRef("version_id"))))
+    versions = grading_submission_versions().filter(
+        submission__assignment=assignment, requires_resubmission=False,
+    )
+    return Grade.objects.filter(version_id__in=versions.values("pk"))
 
 
 def grading_progress(actor, assignment):
     if get_role(actor) != UserRole.TEACHER or assignment.course.teacher_id != actor.pk:
         raise PermissionError("仅本课程教师可发布成绩")
-    from apps.submissions.models import Submission
-    submitted = Submission.objects.filter(assignment=assignment, latest_version_no__isnull=False).count()
-    resubmissions = resubmission_decisions().filter(
-        version__submission__assignment=assignment,
-        version__version_no=F("version__submission__latest_version_no"),
-    )
+    versions = grading_submission_versions().filter(submission__assignment=assignment)
+    submitted = versions.count()
+    resubmissions = versions.filter(requires_resubmission=True)
+    decisions = resubmission_decisions().filter(version_id=OuterRef("pk"))
+    now = timezone.now()
+    overdue = resubmissions.filter(
+        Exists(decisions.filter(resubmit_deadline__lt=now)),
+        ~Exists(decisions.filter(resubmit_deadline__gte=now)),
+    ).count()
     resubmission_count = resubmissions.count()
-    overdue = resubmissions.filter(resubmit_deadline__lt=timezone.now()).count()
     grades = gradable_latest_versions(assignment)
     drafts = grades.filter(status=Grade.Status.DRAFT).count()
     published = grades.filter(status=Grade.Status.PUBLISHED).count()
     from apps.assignments.models import AssignmentRecipient
     required = AssignmentRecipient.objects.filter(assignment=assignment, status="required").count()
-    return {"required": required, "submitted": submitted, "drafts": drafts, "published": published,
-            "ungraded": submitted - resubmission_count - drafts - published,
-            "awaiting_resubmission": resubmission_count - overdue, "resubmission_overdue": overdue}
+    return {
+        "required": required,
+        "submitted": submitted,
+        "drafts": drafts,
+        "published": published,
+        "ungraded": max(submitted - resubmission_count - drafts - published, 0),
+        "awaiting_resubmission": resubmission_count - overdue,
+        "resubmission_overdue": overdue,
+        "all_published": submitted > 0 and published == submitted,
+    }
 
 
 @transaction.atomic

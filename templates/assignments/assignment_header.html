@@ -1,0 +1,19 @@
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{% url 'course-list' %}">我的课程</a></li>
+    <li class="breadcrumb-item"><a href="{% url 'course-detail' assignment.course_id %}">{{ assignment.course.name }}</a></li>
+  </ol>
+</nav>
+
+<header class="card assignment-header">
+  <div class="assignment-heading">
+    <h1 class="assignment-title mb-0">{{ assignment.title }}</h1>
+    {% if is_teacher and active_tab == 'view' %}
+    <div class="assignment-heading-actions">
+        {% if assignment.status == 'draft' %}<button type="button" class="btn btn-sm btn-outline-primary" id="btn-edit-assignment">编辑作业</button>{% endif %}
+        {% if assignment.status == 'published' %}<button type="button" class="btn btn-sm btn-outline-danger" id="btn-close-assignment">关闭作业</button>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% include "assignments/assignment_tabs.html" %}
+</header>
