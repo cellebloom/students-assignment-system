@@ -20,6 +20,8 @@
         }
         var html = rows.map(function (item) {
           var detailUrl = '/assignments/' + item.id + '/';
+          var availability = item.availability_label || statusText[item.status] || item.status;
+          var availabilityTone = availability === '已截止' ? 'red' : 'muted';
           var actions = '<a class="btn btn-sm btn-outline-primary" href="' + detailUrl + '">查看</a>';
           if (isTeacher && item.status === 'draft') {
             actions += ' <button class="btn btn-sm btn-outline-success btn-publish" data-id="' + item.id +
@@ -30,7 +32,7 @@
               (isTeacher && exactMatchLabels[item.exact_match_treatment] ?
                 '<div class="small text-muted">全文相同时' + exactMatchLabels[item.exact_match_treatment] + '</div>' : '') + '</td>' +
             '<td>' + Api.escape(Api.formatDateTime(item.deadline, false)) + '</td>' +
-            '<td>' + Api.escape(statusText[item.status] || item.status) + '</td>' +
+            '<td><span class="status-pill ' + availabilityTone + '">' + Api.escape(availability) + '</span></td>' +
             '<td>' + Api.escape(lateText[item.late_policy] || item.late_policy) + '</td>' +
             '<td class="text-end">' + actions + '</td>' +
             '</tr>';
@@ -40,9 +42,17 @@
       .catch(function (err) { Api.showAlert('#assignment-alert', err.message); });
   }
 
-  function loadMembers() {
-    Api.get('/api/v1/courses/' + courseId + '/members/', { page_size: 100 })
+  var memberPage = 1;
+
+  function loadMembers(page) {
+    $('#member-prev, #member-next').prop('disabled', true);
+    Api.get('/api/v1/courses/' + courseId + '/members/', { page: page || memberPage, page_size: 20 })
       .then(function (data) {
+        memberPage = data.page;
+        var pages = Math.max(1, Math.ceil(data.total / data.page_size));
+        $('#member-page-info').text('共 ' + data.total + ' 人 · 第 ' + data.page + ' / ' + pages + ' 页');
+        $('#member-prev').prop('disabled', data.page <= 1);
+        $('#member-next').prop('disabled', data.page >= pages);
         var rows = data.items || [];
         if (!rows.length) {
           $('#member-rows').html('<tr><td colspan="5" class="text-muted">暂无成员</td></tr>');
@@ -52,7 +62,7 @@
           var actions = '';
           if (isTeacher && item.status === 'active') {
             actions = '<button class="btn btn-sm btn-outline-danger btn-remove-member" data-user="' + item.user_id + '">移出</button>';
-          } else if (isTeacher && item.status === 'removed') {
+          } else if (isTeacher && item.status !== 'active') {
             actions = '<button class="btn btn-sm btn-outline-success btn-restore-member" data-username="' +
               Api.escape(item.username) + '" data-role="' + Api.escape(item.member_role) + '">恢复</button>';
           }
@@ -60,7 +70,7 @@
             '<td>' + Api.escape(item.username) + '</td>' +
             '<td>' + Api.escape(item.display_name) + '</td>' +
             '<td>' + (item.member_role === 'assistant' ? '助教' : '学生') + '</td>' +
-            '<td>' + (item.status === 'active' ? '已加入' : '已移出') + '</td>' +
+            '<td>' + (item.status === 'active' ? '已加入' : item.status === 'left' ? '已退课' : '已移出') + '</td>' +
             '<td class="text-end">' + actions + '</td>' +
             '</tr>';
         }).join('');
@@ -73,6 +83,8 @@
     loadAssignments();
     if (!isTeacher) return;
     loadMembers();
+    $('#member-prev').on('click', function () { loadMembers(memberPage - 1); });
+    $('#member-next').on('click', function () { loadMembers(memberPage + 1); });
 
     $(document).on('click', '.btn-publish', function () {
       assignmentToPublish = $(this).data('id');

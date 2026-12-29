@@ -24,7 +24,7 @@ from django.utils import timezone
 from apps.accounts.services import get_display_name
 from apps.assignments.models import Assignment, AssignmentRecipient, AssignmentStatus, LatePolicy, RecipientStatus
 from apps.audit.services import log_operation
-from apps.courses.models import CourseMember, MemberStatus
+from apps.courses.models import Course, CourseMember, MemberStatus
 from apps.courses.services import ensure_course_access, ensure_course_teacher, is_course_teacher
 from config.api import BusinessError, ConflictError, ErrorCode, NotFoundError, PermissionError
 
@@ -433,6 +433,9 @@ def submit_version(*, user, assignment: Assignment, uploaded_file, request=None)
 
     try:
         with transaction.atomic():
+            Course.objects.select_for_update().get(pk=assignment.course_id)
+            assignment = Assignment.objects.select_related("course").get(pk=assignment.pk)
+            ensure_can_submit(user, assignment)
             submission, _ = Submission.objects.select_for_update().get_or_create(
                 assignment=assignment, student=user
             )

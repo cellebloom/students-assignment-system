@@ -7,6 +7,7 @@ from django.core.paginator import Paginator
 from django.db.models import Case, Exists, F, OuterRef, Q, Subquery, Value, When
 from django.db.models.functions import Coalesce
 from django.http import Http404
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import TemplateView
@@ -67,6 +68,9 @@ def overview_data(user, semester=None):
 TEACHER_GRADING_LABELS = {"pending-grades": "待批改", "graded": "已批改"}
 
 
+TEACHER_STATUS_TONES = {"published": "blue", "pending-grades": "amber", "graded": "teal"}
+
+
 def with_teacher_grading_state(assignments):
     latest_versions = grading_submission_versions().filter(submission__assignment_id=OuterRef("pk"))
     incomplete = latest_versions.filter(
@@ -93,8 +97,8 @@ def decorate_assignments(items, data):
     for item in items:
         if data["is_teacher"]:
             item.overview_key = item.grading_state
-            item.overview_status = TEACHER_GRADING_LABELS.get(item.overview_key, item.get_status_display())
-            item.overview_tone = "amber" if item.overview_key == "pending-grades" else "muted"
+            item.overview_status = TEACHER_GRADING_LABELS.get(item.overview_key, item.availability_label)
+            item.overview_tone = TEACHER_STATUS_TONES.get(item.overview_key, "muted")
         elif item.pk in data["resubmit_ids"]:
             item.overview_status, item.overview_key, item.overview_tone = "需要重新提交", "resubmit", "red"
         elif item.pk in data["published_ids"]:
@@ -105,7 +109,7 @@ def decorate_assignments(items, data):
             item.overview_status, item.overview_key, item.overview_tone = "已关闭", "closed", "muted"
         elif item.deadline < now:
             if item.late_policy == LatePolicy.REJECT:
-                item.overview_status, item.overview_key, item.overview_tone = "已截止 · 未提交", "overdue", "muted"
+                item.overview_status, item.overview_key, item.overview_tone = "已关闭", "overdue", "muted"
             else:
                 item.overview_status, item.overview_key, item.overview_tone = "已截止", "late", "red"
         else:
@@ -128,7 +132,7 @@ STATUS_OPTIONS_STUDENT = [
     ("graded", "成绩已发布"),
     ("resubmit", "需要重新提交"),
     ("late", "截止后可提交"),
-    ("overdue", "已截止 · 未提交"),
+    ("overdue", "已关闭 · 未提交"),
     ("closed", "已关闭"),
 ]
 
@@ -172,6 +176,11 @@ def teaching_task_queries(assignments):
 class DashboardView(LoginRequiredMixin, TemplateView):
     login_url = "/login/"
     template_name = "courses/dashboard.html"
+
+    def get(self, request, *args, **kwargs):
+        if get_role(request.user) == "admin":
+            return redirect("admin-dashboard")
+        return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -237,6 +246,13 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 "assignments": assignment_summaries,
             })
 
+        # Keep the existing course order within each priority group.
+        def course_priority(summary):
+            if any(row["assignment"].overview_key == "pending-grades" for row in summary["assignments"]):
+                return 0
+            return 1 if summary["assignments"] else 2
+
+        summaries.sort(key=course_priority)
         recent_submissions = list(
             data["overview_submissions"]
             .select_related("assignment", "assignment__course", "student", "student__profile")
@@ -270,7 +286,7 @@ class TeachingTaskListView(LoginRequiredMixin, TemplateView):
         if kind not in TEACHING_TASK_LABELS:
             raise Http404
 
-        tasks = teaching_task_queries(Assignment.objects.filter(course__teacher=user))[kind]
+        tasks = teaching_task_queries(Assignment.objects.filter(course__in=list_courses_for(user)))[kind]
         if kind == "pending-grades":
             page = Paginator(tasks.select_related("course").order_by("deadline", "pk"), 20).get_page(
                 self.request.GET.get("page"),
@@ -321,26 +337,31 @@ class StudentAppealListView(LoginRequiredMixin, TemplateView):
         user = self.request.user
         if get_role(user) != "student":
             raise PermissionDenied
-        kind = self.kwargs["kind"]
-        if kind not in APPEAL_VERSION_PATHS:
-            raise Http404
-
-        version_path = APPEAL_VERSION_PATHS[kind]
-        assignment_path = f"{version_path}__submission__assignment"
-        is_review = kind == "review-appeals"
-        model = ReviewAppeal if is_review else Appeal
-        appeals = model.objects.filter(**{
-            f"{version_path}__submission__student": user,
-            f"{assignment_path}__course__in": list_courses_for(user),
-        }).select_related(f"{assignment_path}__course").order_by("-created_at", "-pk")
-        page = Paginator(appeals, 20).get_page(self.request.GET.get("page"))
+        courses = list_courses_for(user)
         rows = []
-        for appeal in page:
-            version = appeal.decision.version if is_review else appeal.grade.version
-            rows.append({"appeal": appeal, "version": version, "assignment": version.submission.assignment})
-        context.update(
-            appeal_kind=kind, appeal_route="my-appeals", appeal_page=page, appeal_rows=rows, is_review_appeal=is_review,
-        )
+        for kind, version_path in APPEAL_VERSION_PATHS.items():
+            assignment_path = f"{version_path}__submission__assignment"
+            is_review = kind == "review-appeals"
+            model = ReviewAppeal if is_review else Appeal
+            appeals = model.objects.filter(**{
+                f"{version_path}__submission__student": user,
+                f"{assignment_path}__course__in": courses,
+            }).select_related(f"{assignment_path}__course")
+            for appeal in appeals:
+                version = appeal.decision.version if is_review else appeal.grade.version
+                rows.append({
+                    "appeal": appeal,
+                    "version": version,
+                    "assignment": version.submission.assignment,
+                    "is_review": is_review,
+                    "record_key": f"{kind}-{appeal.pk}",
+                    "type_label": "查重申诉" if is_review else "成绩申诉",
+                })
+        rows.sort(key=lambda row: (row["appeal"].created_at, row["record_key"]), reverse=True)
+        page = Paginator(rows, 20).get_page(self.request.GET.get("page"))
+        record = self.request.GET.get("record")
+        selected = next((row for row in page if row["record_key"] == record), None)
+        context.update(appeal_page=page, appeal_rows=page.object_list, selected_appeal=selected)
         return context
 
 

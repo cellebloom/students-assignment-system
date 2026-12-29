@@ -6,7 +6,7 @@
   <meta name="csrf-token" content="{{ csrf_token }}">
   <title>{% block title %}作业提交与查重系统{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=submission-roster-1">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=roles-course-actions-1">
 </head>
 <body class="{% if not user.is_authenticated %}login-page{% endif %}">
 <header class="site-header">
@@ -14,9 +14,11 @@
     <a class="app-brand" href="{% url 'dashboard' %}"><span class="brand-mark" aria-hidden="true">▤</span><span>作业管理系统</span></a>
     {% if user.is_authenticated %}
     <div class="nav-links">
-      <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}"><span>⌂</span> 首页</a>
+      <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' or request.resolver_match.url_name == 'admin-dashboard' %}active{% endif %}"><span>⌂</span> 首页</a>
+      {% if not is_admin %}
       <a href="{% url 'course-list' %}" class="{% if request.resolver_match.url_name == 'course-list' or request.resolver_match.url_name == 'course-detail' %}active{% endif %}"><span>▤</span> 我的课程</a>
       <a href="{% url 'assignment-list' %}" class="{% if request.resolver_match.url_name == 'assignment-list' or request.resolver_match.url_name == 'assignment-detail' %}active{% endif %}"><span>▧</span> 作业列表</a>
+      {% endif %}
       {% if is_admin %}<a href="{% url 'admin-accounts' %}" class="{% if request.resolver_match.url_name == 'admin-accounts' %}active{% endif %}"><span>⚙</span> 账号管理</a><a href="{% url 'audit-logs' %}" class="{% if request.resolver_match.url_name == 'audit-logs' %}active{% endif %}"><span>▤</span> 操作日志</a>{% endif %}
     </div>
     <div class="nav-account">
@@ -31,7 +33,7 @@
           {% if nav_role == 'teacher' %}
           <li><a class="dropdown-item" href="{% url 'teaching-tasks' 'grade-appeals' %}">申诉处理</a></li>
           {% elif nav_role == 'student' %}
-          <li><a class="dropdown-item" href="{% url 'my-appeals' 'grade-appeals' %}">我的申诉</a></li>
+          <li><a class="dropdown-item" href="{% url 'my-appeals' %}">我的申诉</a></li>
           {% endif %}
         </ul>
       </div>

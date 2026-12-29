@@ -39,7 +39,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #aab9ff;outline-offset:3p
 .teacher-task-card{color:inherit}
 .teacher-task-card:hover{color:inherit;border-color:#8295d9;background:#f8faff}
 .metric-card strong{display:inline-block;font-size:30px;line-height:1.3;font-weight:650;margin-top:8px;letter-spacing:-1px}
-.panel,.card{background:#fff;border:1px solid var(--line);border-radius:11px;box-shadow:0 3px 12px #22345e02}
+.panel,.card{background:#fff;border:1px solid var(--line);border-radius:0;box-shadow:0 3px 12px #22345e02}
 .panel-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 24px 18px}
 .panel-heading h2{font-size:15px;font-weight:650;margin:0}
 .panel-heading>a{font-size:10px;color:#8794b2}
@@ -53,10 +53,11 @@ a:focus-visible,button:focus-visible{outline:3px solid #aab9ff;outline-offset:3p
 .course-cover>span{position:relative;z-index:1;font-size:10px;letter-spacing:2px;background:#ffffff22;border:1px solid #ffffff30;padding:3px 9px;border-radius:4px}
 .course-cover b{font-family:monospace;font-size:60px;font-weight:400;position:absolute;right:30px;top:0;color:#ffffff8c;transform:rotate(-10deg)}
 .status-pill{font-size:10px;white-space:nowrap;border-radius:4px;padding:3px 7px;display:inline-block;line-height:1.5}
-.status-pill.green{background:#edf8f4;color:#63a391}
-.status-pill.blue{background:#edf2ff;color:#6a83ca}
+.status-pill.green{background:#e8f5ed;color:#226243}
+.status-pill.blue{background:#edf2ff;color:#3c548f}
+.status-pill.teal{background:#ddf5f1;color:#09665e}
 .status-pill.amber{background:#fff6e8;color:#be934b}
-.status-pill.muted{background:#f0f1f5;color:#959aa9}
+.status-pill.muted{background:#f0f1f5;color:#545d70}
 .table{--bs-table-bg:transparent;color:var(--ink);font-size:12px;margin-bottom:0}
 .table>:not(caption)>*>*{padding:16px 18px;border-color:#f0f2f7;vertical-align:middle}
 .table thead th{font-size:11px;color:#939bab;font-weight:500;background:#fafbfe;white-space:nowrap}
@@ -68,7 +69,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #aab9ff;outline-offset:3p
 .heading-count{display:inline-grid;place-items:center;min-width:25px;height:25px;margin-left:7px;padding:0 7px;border-radius:20px;background:#eef2ff;color:#5872d2;font-size:12px}
 .course-submission-panel{margin-bottom:24px}
 .teacher-course-grid{display:grid;grid-template-columns:1fr;gap:15px;padding:0 24px 24px}
-.teacher-course-summary{border:1px solid #e8edf3;border-radius:10px;overflow:hidden;color:var(--ink)}
+.teacher-course-summary{border:1px solid #e8edf3;border-radius:0;overflow:hidden;color:var(--ink)}
 .course-summary-top{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;padding:16px 19px;background:#eef7f5;border-bottom:1px solid #e1eeeb}
 .course-summary-top h3{font-size:20px;margin:5px 0 0;color:#244e55;font-weight:700;overflow-wrap:anywhere}
 .course-summary-top p{font-size:11px;color:#657187;margin:4px 0 0}
@@ -149,7 +150,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #aab9ff;outline-offset:3p
 .form-text{font-size:11px;color:#98a1b2}
 .list-pagination{display:flex;justify-content:space-between;align-items:center;padding:20px 24px;color:#9aa2b2;font-size:11px}
 .count-label{font-size:11px;color:#9ca9c9;background:#f1f4fb;padding:3px 8px;border-radius:5px;margin-left:7px}
-.card-header{background:#fff;border-bottom:1px solid var(--line);padding:18px 22px;font-size:14px;font-weight:600;border-radius:11px 11px 0 0!important}
+.card-header{background:#fff;border-bottom:1px solid var(--line);padding:18px 22px;font-size:14px;font-weight:600;border-radius:0!important}
 .card-body{padding:24px}
 .card-title{font-weight:650;font-size:22px}
 .card-footer{background:#fcfcfe;border-top:1px solid var(--line);padding:14px 22px;font-size:11px}
@@ -158,7 +159,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #aab9ff;outline-offset:3p
 .nav-tabs{border-color:#e6eaf3;gap:12px}
 .nav-tabs .nav-link{border:0;color:#939db0;padding:12px 20px}
 .nav-tabs .nav-link.active{background:transparent;color:var(--blue);border-bottom:2px solid var(--blue);font-weight:600}
-.tab-content{background:white;padding:22px!important;border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px}
+.tab-content{background:white;padding:22px!important;border:1px solid var(--line);border-top:0;border-radius:0}
 .modal-content{border:0;border-radius:14px;box-shadow:0 20px 80px #24304b33}
 .modal-header,.modal-footer{border-color:var(--line);padding:20px 24px}
 .modal-body{padding:24px}
@@ -587,3 +588,16 @@ h1.assignment-title {
   position: relative;
   z-index: 2;
 }
+
+.profile-section,.confirmation-panel{padding:22px}
+.profile-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px 22px}
+.profile-facts dt{font-weight:500;color:#52617c}
+.profile-facts dd{margin:4px 0 0;overflow-wrap:anywhere}
+.admin-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:1px;background:#e2e7f2;border:1px solid #e2e7f2;margin-bottom:24px}
+.admin-overview>div{display:grid;gap:6px;padding:16px 20px;background:#f8faff}
+.admin-overview strong{font-size:1.65rem;font-weight:650}
+.admin-links{display:grid}
+.admin-links>a{display:flex;justify-content:space-between;padding:16px 20px;color:var(--ink);font-weight:600}
+.admin-links>a+a{border-top:1px solid var(--line)}
+.admin-links>a:hover{background:#f6f8fd}
+.status-pill.amber{color:#805211}

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from apps.courses.models import Course
 
@@ -86,6 +87,17 @@ class Assignment(models.Model):
 
     def __str__(self) -> str:
         return f"{self.title} ({self.course_id})"
+
+    @property
+    def availability_status(self):
+        if self.status == AssignmentStatus.PUBLISHED and self.deadline < timezone.now():
+            return AssignmentStatus.CLOSED if self.late_policy == LatePolicy.REJECT else "late"
+        return self.status
+
+    @property
+    def availability_label(self):
+        status = self.availability_status
+        return "已截止" if status == "late" else AssignmentStatus(status).label
 
     @property
     def extensions(self) -> list[str]:

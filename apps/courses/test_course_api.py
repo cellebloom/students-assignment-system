@@ -16,7 +16,7 @@ from apps.accounts.models import UserProfile, UserRole
 from apps.assignments.models import Assignment, AssignmentRecipient, LatePolicy, RecipientStatus
 from apps.audit.models import OperationLog
 
-from .models import Course, CourseJoinRequest, CourseMember, JoinPolicy, MemberRole, MemberStatus
+from .models import Course, CourseJoinRequest, CourseMember, CourseStatus, JoinPolicy, MemberRole, MemberStatus
 from .semesters import current_semester, semester_options
 from .services import add_member
 
@@ -617,3 +617,52 @@ class CourseJoinPageTests(BaseCourseTestCase):
         self.client.force_login(self.outsider)
         self.assertContains(self.client.get(self.url), "未通过")
         self.assertEqual(self.client.get(self.course_url).status_code, 404)
+
+
+class CourseLifecyclePageTests(BaseCourseTestCase):
+    def setUp(self):
+        super().setUp()
+        self.client = Client()
+        self.course_url = f"/courses/{self.course.pk}/"
+        self.assignment = Assignment.objects.create(
+            course=self.course, title="作业记录", created_by=self.teacher, status="published",
+            deadline=timezone.now() + datetime.timedelta(days=1),
+        )
+        AssignmentRecipient.objects.create(assignment=self.assignment, student=self.student)
+
+    def test_delete_requires_owner_confirmation_and_preserves_assignment(self):
+        url = self.course_url + "delete/"
+        self.client.force_login(self.other_teacher)
+        self.assertEqual(self.client.post(url, {"confirmed": "yes"}).status_code, 403)
+        self.client.force_login(self.teacher)
+        self.assertContains(self.client.get(url), 'name="confirmed"')
+        self.assertEqual(self.client.post(url, {}).status_code, 400)
+        self.course.refresh_from_db()
+        self.assertEqual(self.course.status, CourseStatus.ACTIVE)
+        self.assertRedirects(self.client.post(url, {"confirmed": "yes"}), "/courses/")
+        self.course.refresh_from_db()
+        self.assertEqual(self.course.status, CourseStatus.DELETED)
+        self.assertEqual(self.client.get(self.course_url).status_code, 404)
+        self.assertTrue(Assignment.objects.filter(pk=self.assignment.pk).exists())
+        self.assertNotContains(self.client.get("/courses/"), self.course.name)
+        Course.objects.create(code=self.course.code, name=self.course.name, semester=self.course.semester,
+                              teacher=self.teacher)
+
+    def test_leave_requires_confirmation_and_rejoins_open_assignments(self):
+        url = self.course_url + "leave/"
+        self.client.force_login(self.outsider)
+        self.assertEqual(self.client.post(url, {"confirmed": "yes"}).status_code, 403)
+        self.client.force_login(self.student)
+        self.assertContains(self.client.get(url), 'name="confirmed"')
+        self.assertEqual(self.client.post(url, {}).status_code, 400)
+        self.assertEqual(self.client.get(self.course_url).status_code, 200)
+        self.assertRedirects(self.client.post(url, {"confirmed": "yes"}), "/courses/")
+        self.assertEqual(self.client.get(self.course_url).status_code, 404)
+        membership = CourseMember.objects.get(course=self.course, user=self.student)
+        self.assertEqual(membership.status, MemberStatus.LEFT)
+        self.assertFalse(AssignmentRecipient.objects.filter(assignment=self.assignment, student=self.student).exists())
+        self.course.join_policy = JoinPolicy.DIRECT
+        self.course.save(update_fields=["join_policy"])
+        self.client.post("/courses/join/", {"course_id": self.course.pk})
+        self.assertEqual(self.client.get(self.course_url).status_code, 200)
+        self.assertTrue(AssignmentRecipient.objects.filter(assignment=self.assignment, student=self.student).exists())

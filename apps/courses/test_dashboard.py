@@ -25,6 +25,19 @@ class DashboardTests(TestCase):
         self.draft = Assignment.objects.create(course=self.course, created_by=self.teacher, title="秘密草稿题目",
             deadline=timezone.now() + timedelta(days=1))
 
+    def test_teacher_course_priority_and_status_colors(self):
+        self.client.force_login(self.teacher)
+        empty = Course.objects.create(code="AAA", name="空课程", semester=current_semester(), teacher=self.teacher)
+        due = Course.objects.create(code="ZZZ", name="待批改课程", semester=current_semester(), teacher=self.teacher)
+        Assignment.objects.create(course=due, created_by=self.teacher, title="待批改题目",
+                                  status="published", deadline=timezone.now() - timedelta(days=1))
+        rows = self.client.get("/home/").context["teacher_course_summaries"]
+        self.assertEqual([row["course"] for row in rows], [due, self.course, empty])
+        page = self.client.get("/assignments/")
+        self.assertContains(page, '<span class="status-pill blue">已发布</span>', html=True)
+        self.assertContains(page, '<span class="status-pill muted">草稿</span>', html=True)
+        self.assertContains(page, '<span class="status-pill amber">待批改</span>', html=True)
+
     def test_login_required(self):
         for url in ("/home/", "/assignments/"):
             self.assertRedirects(self.client.get(url), "/login/?next=" + url)
@@ -296,7 +309,7 @@ class DashboardTests(TestCase):
         self.assertEqual(list(self.client.get("/home/tasks/pending-grades/").context["task_page"]), [])
         graded_list = self.client.get("/assignments/", {"status": "graded"})
         self.assertEqual(list(graded_list.context["assignment_page"]), [self.published])
-        self.assertContains(graded_list, '<span class="status-pill muted">已批改</span>', html=True)
+        self.assertContains(graded_list, '<span class="status-pill teal">已批改</span>', html=True)
         SubmissionVersion.objects.create(
             submission=other_sub, version_no=2, original_name="updated.txt", file_path="updated.txt",
             file_size=1, sha256="c" * 64, submitted_at=timezone.now(),
@@ -319,11 +332,15 @@ class DashboardTests(TestCase):
         self.assertNotContains(student_home, "申诉处理")
         other_grade = Grade.objects.get(version=other_version)
         Appeal.objects.create(grade=other_grade, reason="另一位学生的理由", original_score=82)
-        self.assertContains(self.client.get("/appeals/grade-appeals/"), "理由")
-        self.assertNotContains(self.client.get("/appeals/grade-appeals/"), "另一位学生的理由")
+        appeals = self.client.get("/appeals/")
+        self.assertContains(appeals, "成绩申诉")
+        self.assertContains(appeals, "查重申诉")
+        record_key = next(row["record_key"] for row in appeals.context["appeal_rows"] if not row["is_review"])
+        self.assertContains(self.client.get("/appeals/", {"record": record_key}), "理由")
+        self.assertNotContains(self.client.get("/appeals/", {"record": record_key}), "另一位学生的理由")
         self.assertContains(self.client.get("/appeals/review-appeals/"), self.published.title)
         self.client.force_login(other_username)
-        self.assertNotContains(self.client.get("/appeals/review-appeals/"), self.published.title)
+        self.assertNotContains(self.client.get("/appeals/", {"record": record_key}), "理由")
         self.client.force_login(self.student)
         upcoming = student_home.context["student_upcoming_assignments"]
         self.assertEqual(upcoming, [self.published])

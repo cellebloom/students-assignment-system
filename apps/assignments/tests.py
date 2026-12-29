@@ -339,6 +339,13 @@ class AssignmentDetailPageActionsTests(TestCase):
         self.assertContains(page, "作业已截止，不能提交。")
         self.assertNotContains(page, 'id="upload-form"')
 
+    def test_overview_distinguishes_closed_and_open_late_work(self):
+        self.client.force_login(self.student)
+        for policy, label in ((LatePolicy.REJECT, "已关闭"), (LatePolicy.MARK_LATE, "已截止")):
+            with self.subTest(policy=policy):
+                assignment = self.create(status=AssignmentStatus.PUBLISHED, deadline_days=-1, late_policy=policy)
+                self.assertContains(self.page(assignment), f"<div><dt>状态</dt><dd>{label}</dd></div>", html=True)
+
     def test_student_upload_enabled_after_deadline_with_mark_late(self):
         published = self.create(status=AssignmentStatus.PUBLISHED, deadline_days=-1, late_policy=LatePolicy.MARK_LATE)
         self.client.force_login(self.student)

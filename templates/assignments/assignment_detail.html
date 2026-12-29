@@ -16,7 +16,7 @@
       <div><dt>开启时间</dt><dd>{% if opened_at %}{{ opened_at|date:"Y-m-d H:i" }}{% elif assignment.status == 'draft' %}未开启{% else %}未记录{% endif %}</dd></div>
       <div><dt>允许迟交</dt><dd>{% if assignment.late_policy == 'reject' %}否{% else %}是{% if is_teacher and assignment.late_policy == 'mark_late' %}（标记迟交）{% endif %}{% endif %}</dd></div>
       <div><dt>关闭时间</dt><dd>{{ assignment.deadline|date:"Y-m-d H:i" }}</dd></div>
-      <div><dt>状态</dt><dd>{{ assignment.get_status_display }}</dd></div>
+      <div><dt>状态</dt><dd>{{ assignment_availability }}</dd></div>
     </dl>
   </section>
 
@@ -190,5 +190,5 @@ window.ASSIGNMENT_ID = {{ assignment.id }};
 window.IS_TEACHER = {{ is_teacher|yesno:"true,false" }};
 window.ASSIGNMENT_STATUS = "{{ assignment.status }}";
 </script>
-<script src="{% static 'js/assignment_detail.js' %}?v=submission-roster-1"></script>
+<script src="{% static 'js/assignment_detail.js' %}?v=grading-action-1"></script>
 {% endblock %}

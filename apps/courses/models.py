@@ -10,6 +10,7 @@ from django.db.models.functions import Upper
 class CourseStatus(models.TextChoices):
     ACTIVE = "active", "进行中"
     ARCHIVED = "archived", "已归档"
+    DELETED = "deleted", "已删除"
 
 
 class JoinPolicy(models.TextChoices):
@@ -25,6 +26,7 @@ class MemberRole(models.TextChoices):
 class MemberStatus(models.TextChoices):
     ACTIVE = "active", "已加入"
     REMOVED = "removed", "已移出"
+    LEFT = "left", "已退课"
 
 
 class Course(models.Model):
@@ -56,7 +58,7 @@ class Course(models.Model):
             models.Index(fields=["name"], name="idx_course_name"),
         ]
         constraints = [
-            models.UniqueConstraint(fields=["code", "semester"], name="uk_course_code_semester"),
+            models.UniqueConstraint(fields=["code", "semester"], condition=~models.Q(status="deleted"), name="uk_course_code_semester"),
             models.CheckConstraint(check=models.Q(code=Upper("code")), name="ck_course_code_uppercase"),
         ]
 

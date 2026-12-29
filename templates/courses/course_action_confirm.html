@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{% if deleting %}删除课程{% else %}退课{% endif %}{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>{% if deleting %}删除课程{% else %}退课{% endif %}</h1></div>
+<section class="panel confirmation-panel">
+  <h2 class="h5">{{ course.name }} · {{ course.semester }}</h2>
+  <p>{% if deleting %}课程会从课程列表移除，历史作业和提交记录会保留。{% else %}退课后将离开课程，历史提交和成绩会保留。{% endif %}</p>
+  <form method="post">
+    {% csrf_token %}
+    <label class="form-check-label mb-3">
+      <input class="form-check-input" type="checkbox" name="confirmed" value="yes" required>
+      我确认{% if deleting %}删除这门课程{% else %}退出这门课程{% endif %}
+    </label>
+    <div class="d-flex gap-2">
+      <a class="btn btn-outline-secondary" href="{% url 'course-detail' course.pk %}">取消</a>
+      <button class="btn btn-danger" type="submit">{% if deleting %}确认删除{% else %}确认退课{% endif %}</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

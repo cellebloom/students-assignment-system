@@ -10,7 +10,7 @@
   <form method="get" class="row g-2 align-items-end">
     <div class="col-sm">
       <label class="form-label" for="join-search">课程号或课程名称</label>
-      <input id="join-search" class="form-control" type="search" name="q" maxlength="120" value="{{ search_query }}">
+      <input id="join-search" class="form-control" type="search" enterkeyhint="search" name="q" maxlength="120" value="{{ search_query }}">
     </div>
     <div class="col-sm-auto">
       <label class="form-label" for="join-semester">学期</label>
@@ -32,7 +32,7 @@
         <td>
           {% if course.membership == 'active' %}<a href="{% url 'course-detail' course.pk %}">进入课程</a>
           {% elif course.membership == 'removed' %}<span class="text-muted">已移出，请联系教师</span>
-          {% elif course.application %}<span class="text-muted">{{ course.application.get_status_display }}</span>
+          {% elif course.application and course.application.status != 'approved' %}<span class="text-muted">{{ course.application.get_status_display }}</span>
           {% else %}
           <form method="post">{% csrf_token %}
             <input type="hidden" name="course_id" value="{{ course.pk }}">

@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.audit.services import log_operation
-from apps.courses.models import Course
+from apps.courses.models import Course, CourseStatus
 from apps.courses.services import active_students, ensure_course_access, ensure_course_teacher, is_course_teacher
 from config.api import BusinessError, ConflictError, ErrorCode, NotFoundError
 
@@ -23,7 +23,7 @@ from .models import (
 
 def get_assignment_or_404(assignment_id: int) -> Assignment:
     try:
-        return Assignment.objects.select_related("course", "created_by").get(pk=assignment_id)
+        return Assignment.objects.select_related("course", "created_by").exclude(course__status=CourseStatus.DELETED).get(pk=assignment_id)
     except Assignment.DoesNotExist as exc:
         raise NotFoundError("作业不存在或对当前用户不可见") from exc
 
@@ -187,7 +187,8 @@ def publish_assignment(*, actor, assignment: Assignment, exact_match_treatment: 
 
     with transaction.atomic():
         # Course enrollment uses the same lock so it cannot miss a concurrent publication.
-        Course.objects.select_for_update().get(pk=assignment.course_id)
+        course = Course.objects.select_for_update().get(pk=assignment.course_id)
+        ensure_course_teacher(actor, course)
         assignment = Assignment.objects.select_for_update().get(pk=assignment.pk)
         if assignment.status != AssignmentStatus.DRAFT:
             raise BusinessError(
@@ -225,7 +226,8 @@ def publish_assignment(*, actor, assignment: Assignment, exact_match_treatment: 
 @transaction.atomic
 def close_assignment(*, actor, assignment: Assignment) -> Assignment:
     ensure_course_teacher(actor, assignment.course)
-    Course.objects.select_for_update().get(pk=assignment.course_id)
+    course = Course.objects.select_for_update().get(pk=assignment.course_id)
+    ensure_course_teacher(actor, course)
     assignment = Assignment.objects.select_for_update().get(pk=assignment.pk)
     if assignment.status != AssignmentStatus.PUBLISHED:
         raise ConflictError("只有已发布作业可以关闭", ErrorCode.INVALID_ASSIGNMENT_STATE)
@@ -250,6 +252,7 @@ def serialize_assignment(assignment: Assignment, *, include_requirements: bool =
         "allow_resubmit": assignment.allow_resubmit,
         "exact_match_treatment": assignment.exact_match_treatment,
         "late_policy": assignment.late_policy,
+        "availability_label": assignment.availability_label,
         "allowed_extensions": assignment.extensions,
         "max_file_size_mb": assignment.max_file_size_mb,
         "created_by_id": assignment.created_by_id,

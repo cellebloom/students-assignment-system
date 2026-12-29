@@ -48,7 +48,10 @@ class AssignmentDetailPageView(LoginRequiredMixin, TemplateView):
         if active_tab == "view":
             events = OperationLog.objects.filter(target_type="assignment", target_id=str(assignment.pk))
             context["opened_at"] = events.filter(action="assignment.publish").values_list("created_at", flat=True).first()
+            context["assignment_availability"] = assignment.availability_label
             if can_view_grades:
+                if assignment.availability_status == "closed" and resubmit_deadline(self.request.user, assignment):
+                    context["assignment_availability"] = "已截止"
                 context["published_grade"] = own_grades(self.request.user, assignment).first()
         elif active_tab == "submit":
             user = self.request.user

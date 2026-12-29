@@ -2,22 +2,30 @@
 {% block title %}个人主页 · 作业管理系统{% endblock %}
 {% block content %}
 <div class="page-heading"><h1>个人主页</h1></div>
-<section class="card col-lg-6 mb-3">
-  <div class="card-body">
-    <h2 class="h5 mb-3">显示名称</h2>
-    {% for message in messages %}
-    <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %}" role="status">{{ message }}</div>
-    {% endfor %}
-    <form method="post" action="{% url 'profile-display-name' %}">
-      {% csrf_token %}
-      <div class="mb-3">
-        <label class="form-label" for="profile-display-name">姓名（显示在课程成员、提交与成绩页面）</label>
-        <input class="form-control" id="profile-display-name" name="display_name" maxlength="60" value="{{ user.profile.display_name|default:user.username }}" required>
-      </div>
-      <button type="submit" class="btn btn-outline-primary">保存显示名称</button>
-    </form>
-  </div>
+{% include "courses/join_messages.html" %}
+<section class="panel profile-section mb-3">
+  <h2 class="h5">个人信息</h2>
+  <dl class="profile-facts mb-0">
+    <div><dt>姓名</dt><dd>{{ profile_name }}</dd></div>
+    <div><dt>账号</dt><dd>{{ user.username }}</dd></div>
+    <div><dt>身份</dt><dd>{{ profile_role }}</dd></div>
+    <div><dt>学院</dt><dd>{{ user.profile.college|default:"未登记" }}</dd></div>
+    <div><dt>邮箱</dt><dd>{{ user.email|default:"未登记" }}</dd></div>
+  </dl>
 </section>
+{% if not is_admin %}
+<section class="panel mb-3">
+  <div class="panel-heading"><h2>课程详情</h2></div>
+  <div class="table-responsive"><table class="table">
+    <thead><tr><th scope="col">课程</th><th scope="col">课程号</th><th scope="col">学期</th><th scope="col">教师</th></tr></thead>
+    <tbody>
+      {% for course in profile_courses %}
+      <tr><td><a href="{% url 'course-detail' course.pk %}">{{ course.name }}</a></td><td>{{ course.code }}</td><td>{{ course.semester }}</td><td>{{ course.teacher_name }}</td></tr>
+      {% empty %}<tr><td colspan="4" class="text-muted">暂无课程</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
 <section class="card col-lg-6">
   <div class="card-body">
     <h2 class="h5 mb-3">修改密码</h2>

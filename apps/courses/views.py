@@ -14,10 +14,10 @@ from apps.accounts.models import UserRole
 from apps.accounts.services import get_display_name, get_role
 from config.api import BusinessError, NotFoundError, PermissionError
 
-from .models import Course, CourseJoinRequest, CourseMember, CourseStatus
+from .models import Course, CourseJoinRequest, CourseMember, CourseStatus, MemberRole, MemberStatus
 from .semesters import MAX_SEMESTER_YEAR, MIN_SEMESTER_YEAR, current_semester, semester_options, semester_order
 from .services import (
-    ensure_course_access, get_course_or_404, is_course_teacher, list_courses_for,
+    delete_course, ensure_course_access, get_course_or_404, is_course_teacher, leave_course, list_courses_for,
     preferred_course_offerings, related_courses, request_to_join, review_join_request,
 )
 
@@ -64,12 +64,20 @@ class CourseDetailPageView(LoginRequiredMixin, TemplateView):
             raise Http404(str(exc)) from exc
         context["course"] = course
         context["is_teacher"] = is_course_teacher(self.request.user, course)
+        role = get_role(self.request.user)
+        context["can_delete_course"] = role == UserRole.TEACHER and course.teacher_id == self.request.user.pk
+        context["can_leave_course"] = role == UserRole.STUDENT and CourseMember.objects.filter(
+            course=course, user=self.request.user, member_role=MemberRole.STUDENT, status=MemberStatus.ACTIVE,
+        ).exists()
         context["show_course_members"] = context["is_teacher"] and self.request.GET.get("tab") == "members"
         if course.teacher_id == self.request.user.pk:
             context["can_review_join_requests"] = True
-            context["pending_join_requests"] = course.join_requests.filter(
+            requests = course.join_requests.filter(
                 status=CourseJoinRequest.Status.PENDING,
             ).select_related("student__profile").order_by("created_at", "pk")
+            context["pending_join_requests"] = Paginator(requests, 20).get_page(
+                self.request.GET.get("application_page"),
+            )
         if context["is_teacher"]:
             context["course_offerings"] = sorted(
                 [course, *related_courses(course)], key=lambda item: semester_order(item.semester) or 0, reverse=True,
@@ -96,6 +104,44 @@ class CourseDetailPageView(LoginRequiredMixin, TemplateView):
         response = redirect("course-detail", course_id=course_id)
         response["Location"] += "?tab=members"
         return response
+
+
+class CourseMembershipConfirmView(LoginRequiredMixin, TemplateView):
+    template_name = "courses/course_action_confirm.html"
+    login_url = "/login/"
+    action = None
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        try:
+            course = get_course_or_404(self.kwargs["course_id"])
+        except NotFoundError as exc:
+            raise Http404 from exc
+        if self.action == "delete":
+            allowed = get_role(user) == UserRole.TEACHER and course.teacher_id == user.pk
+        else:
+            allowed = get_role(user) == UserRole.STUDENT and CourseMember.objects.filter(
+                course=course, user=user, member_role=MemberRole.STUDENT, status=MemberStatus.ACTIVE,
+            ).exists()
+        if not allowed:
+            raise PermissionDenied
+        context.update(course=course, deleting=self.action == "delete")
+        return context
+
+    def post(self, request, course_id):
+        self.get_context_data()
+        if request.POST.get("confirmed") != "yes":
+            return HttpResponseBadRequest("请先勾选确认")
+        try:
+            if self.action == "delete":
+                delete_course(actor=request.user, course_id=course_id)
+            else:
+                leave_course(actor=request.user, course_id=course_id)
+        except PermissionError as exc:
+            raise PermissionDenied from exc
+        messages.success(request, "课程已删除。" if self.action == "delete" else "已退出课程。")
+        return redirect("course-list")
 
 
 class CourseJoinPageView(LoginRequiredMixin, TemplateView):

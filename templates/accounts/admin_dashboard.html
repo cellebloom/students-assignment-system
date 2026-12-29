@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}管理工作台 · 作业管理系统{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>管理工作台</h1></div>
+<section class="admin-overview" aria-label="系统概况">
+  <div><span>账号总数</span><strong>{{ account_count }}</strong></div>
+  <div><span>启用账号</span><strong>{{ active_account_count }}</strong></div>
+  <div><span>进行中课程</span><strong>{{ active_course_count }}</strong></div>
+</section>
+<section class="panel admin-links" aria-label="管理功能">
+  <a href="{% url 'admin-accounts' %}">账号管理 <span aria-hidden="true">›</span></a>
+  <a href="{% url 'audit-logs' %}">操作日志 <span aria-hidden="true">›</span></a>
+</section>
+{% endblock %}

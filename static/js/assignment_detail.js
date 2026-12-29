@@ -23,7 +23,7 @@
         $('#grading-progress').text('应交 ' + data.required + ' 人 · 已交 ' + data.submitted + ' 人 · 待批改 ' + data.ungraded +
           ' 人 · 待重交 ' + data.awaiting_resubmission + ' 人 · 重交逾期 ' + data.resubmission_overdue +
           ' 人 · 已评分待发布 ' + data.drafts + ' 人 · 已发布 ' + data.published + ' 人');
-        $('#publish-all-grades').prop('disabled', data.all_published || !data.drafts)
+        $('#publish-all-grades').prop('disabled', data.all_published)
           .toggleClass('btn-success', !data.all_published)
           .toggleClass('btn-outline-secondary', data.all_published)
           .text(data.all_published ? '成绩已全部发布' : '统一发布成绩');
@@ -264,7 +264,12 @@
       loadSubmissions();
       if ($('#grading-progress').length) loadGradingProgress();
       $('#publish-all-grades').on('click', function () {
-        if (!progress || progress.all_published || !progress.drafts || !confirm('确认统一发布 ' + progress.drafts + ' 份成绩？仍有 ' + progress.ungraded + ' 人待批改。')) return;
+        if (!progress || progress.all_published) return;
+        if (!progress.drafts) {
+          Api.showAlert('#page-alert', progress.published ? '暂无新的成绩可发布。' : '还没有批改完成的成绩。', 'info');
+          return;
+        }
+        if (!confirm('确认统一发布 ' + progress.drafts + ' 份成绩？仍有 ' + progress.ungraded + ' 人待批改。')) return;
         $(this).prop('disabled', true);
         Api.post('/api/v1/assignments/' + assignmentId + '/grades/publish/', {})
           .then(function (data) {

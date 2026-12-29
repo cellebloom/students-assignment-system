@@ -13,6 +13,7 @@
     {% endif %}
   </div>
 </div>
+{% include "courses/join_messages.html" %}
 <div class="course-grid">{% for course in courses %}<article class="panel course-tile"><a class="course-cover cover-{% cycle 'blue' 'teal' 'violet' %}" href="{% url 'course-detail' course.pk %}"><span>{{ course.code }}</span><b aria-hidden="true">{% cycle '⌘' '▥' '〈/〉' %}</b></a><div class="course-tile-body"><span class="status-pill green">{{ course.get_status_display }}</span><h2><a href="{% url 'course-detail' course.pk %}">{{ course.name }}</a></h2><p>{{ course.semester }}</p><div class="course-tile-footer"><span>教师 · {{ course.teacher_name }}</span><a href="{% url 'course-detail' course.pk %}">查看课程 ↗</a></div></div></article>{% empty %}<section class="panel empty-state">暂无课程</section>{% endfor %}</div>
 
 {% if can_create_course %}

@@ -11,7 +11,7 @@
   <div class="panel-heading">
     <span class="count-label" id="account-count">加载中…</span>
     <form id="account-filter" class="search-form">
-      <input class="form-control" type="search" id="filter-search" placeholder="按账号搜索" aria-label="按账号搜索">
+      <input class="form-control" type="search" enterkeyhint="search" id="filter-search" placeholder="按账号搜索" aria-label="按账号搜索">
       <select class="form-select" id="filter-role" aria-label="按角色筛选" style="max-width:130px">
         <option value="">全部角色</option>
         {% for value, label in role_options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}

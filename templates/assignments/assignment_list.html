@@ -12,7 +12,7 @@
       <select class="form-select" name="status" aria-label="按状态筛选" style="max-width:130px" onchange="this.form.submit()">
         {% for value, label in status_options %}<option value="{{ value }}"{% if value == status_filter %} selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
-      <input class="form-control" type="search" name="q" value="{{ search_query }}" placeholder="搜索作业标题" aria-label="搜索作业标题">
+      <input class="form-control" type="search" enterkeyhint="search" name="q" value="{{ search_query }}" placeholder="搜索作业标题" aria-label="搜索作业标题">
       <button class="btn btn-primary flex-shrink-0 text-nowrap" type="submit">搜索</button>
     </form>
   </div>

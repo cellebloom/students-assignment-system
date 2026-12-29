@@ -4,7 +4,7 @@ from __future__ import annotations
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.contrib.auth import logout
+from django.contrib.auth import get_user_model, logout
 from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import PasswordChangeView
@@ -14,7 +14,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from .models import UserRole
-from .services import ensure_profile, get_role
+from .services import get_display_name, get_role
 
 
 class LoginPageView(TemplateView):
@@ -41,6 +41,8 @@ class LoginPageView(TemplateView):
 class ProfilePasswordChangeForm(PasswordChangeForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if not self.is_bound:
+            self.fields["old_password"].widget.attrs.pop("autofocus", None)
         for field in self.fields.values():
             field.widget.attrs["class"] = "form-control"
 
@@ -57,6 +59,20 @@ class ProfilePageView(PasswordChangeView):
     form_class = ProfilePasswordChangeForm
     success_url = reverse_lazy("profile")
 
+    def get_context_data(self, **kwargs):
+        from apps.courses.services import list_courses_for
+
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        role = get_role(user)
+        context.update(profile_name=get_display_name(user), profile_role=UserRole(role).label)
+        if role != UserRole.ADMIN:
+            courses = list_courses_for(user).select_related("teacher__profile")
+            for course in courses:
+                course.teacher_name = get_display_name(course.teacher)
+            context["profile_courses"] = courses
+        return context
+
     def form_valid(self, form):
         response = super().form_valid(form)
         messages.success(self.request, "密码已修改。")
@@ -64,20 +80,32 @@ class ProfilePageView(PasswordChangeView):
 
 
 class ProfileDisplayNameView(LoginRequiredMixin, View):
-    """Usability improvement (class C): signed-in user edits only their own display name."""
-
     login_url = "/login/"
 
     def post(self, request):
-        display_name = (request.POST.get("display_name") or "").strip()[:60]
-        if not display_name:
-            messages.error(request, "显示名称不能为空。")
-            return redirect("profile")
-        profile = ensure_profile(request.user)
-        profile.display_name = display_name
-        profile.save(update_fields=["display_name", "updated_at"])
-        messages.success(request, "显示名称已更新。")
-        return redirect("profile")
+        raise PermissionDenied("个人主页的姓名由管理员维护")
+
+
+class AdminDashboardView(LoginRequiredMixin, TemplateView):
+    template_name = "accounts/admin_dashboard.html"
+    login_url = "/login/"
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and get_role(request.user) != UserRole.ADMIN:
+            raise PermissionDenied("仅管理员可以访问管理工作台")
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        from apps.courses.models import Course, CourseStatus
+
+        context = super().get_context_data(**kwargs)
+        accounts = get_user_model().objects.all()
+        context.update(
+            account_count=accounts.count(),
+            active_account_count=accounts.filter(is_active=True).count(),
+            active_course_count=Course.objects.filter(status=CourseStatus.ACTIVE).count(),
+        )
+        return context
 
 
 class AdminAccountsPageView(LoginRequiredMixin, TemplateView):

@@ -2,29 +2,30 @@
 {% block title %}我的申诉 · 作业管理系统{% endblock %}
 {% block content %}
 <div class="page-heading"><h1>我的申诉</h1></div>
-{% include "courses/appeal_tabs.html" %}
+{% if selected_appeal %}
+<section class="panel profile-section mb-3" id="appeal-detail">
+  <h2 class="h5">{{ selected_appeal.assignment.title }} · {{ selected_appeal.type_label }}</h2>
+  <p class="mb-2"><strong>申诉理由</strong><br>{{ selected_appeal.appeal.reason|linebreaksbr }}</p>
+  {% if selected_appeal.appeal.resolved_at %}
+    {% if selected_appeal.is_review and selected_appeal.appeal.outcome %}<p class="mb-2">{{ selected_appeal.appeal.get_outcome_display }}{% if selected_appeal.appeal.outcome_detail %} · {{ selected_appeal.appeal.outcome_detail }}{% endif %}</p>{% endif %}
+    <p class="mb-0"><strong>教师回复</strong><br>{{ selected_appeal.appeal.reply|default:"暂无回复"|linebreaksbr }}</p>
+  {% else %}<p class="text-muted mb-0">待教师处理</p>{% endif %}
+</section>
+{% endif %}
 <section class="panel">
   {% if appeal_rows %}
   <div class="table-responsive">
     <table class="table align-middle">
-      <thead><tr><th scope="col">作业</th><th scope="col">课程</th><th scope="col">申诉时间</th><th scope="col">状态</th><th scope="col">详情</th></tr></thead>
+      <thead><tr><th scope="col">作业</th><th scope="col">课程</th><th scope="col">类型</th><th scope="col">申诉时间</th><th scope="col">状态</th><th scope="col">详情</th></tr></thead>
       <tbody>
         {% for row in appeal_rows %}
-        <tr>
+        <tr class="assignment-row position-relative">
           <td>{{ row.assignment.title }} <span class="text-muted">v{{ row.version.version_no }}</span></td>
           <td>{{ row.assignment.course.name }} · {{ row.assignment.course.semester }}</td>
+          <td>{{ row.type_label }}</td>
           <td>{{ row.appeal.created_at|date:"Y-m-d H:i" }}</td>
           <td>{% if row.appeal.resolved_at %}<span class="status-pill muted">已处理</span>{% else %}<span class="status-pill amber">待处理</span>{% endif %}</td>
-          <td>
-            <details>
-              <summary>查看详情</summary>
-              <p class="mb-2 mt-2"><strong>申诉理由</strong><br>{{ row.appeal.reason|linebreaksbr }}</p>
-              {% if row.appeal.resolved_at %}
-              {% if is_review_appeal and row.appeal.outcome %}<p class="mb-2">{{ row.appeal.get_outcome_display }}{% if row.appeal.outcome_detail %} · {{ row.appeal.outcome_detail }}{% endif %}</p>{% endif %}
-              {% if row.appeal.reply %}<p class="mb-0"><strong>教师回复</strong><br>{{ row.appeal.reply|linebreaksbr }}</p>{% endif %}
-              {% endif %}
-            </details>
-          </td>
+          <td><a class="btn btn-sm btn-outline-primary stretched-link text-nowrap" href="?page={{ appeal_page.number }}&amp;record={{ row.record_key }}#appeal-detail">查看详情</a></td>
         </tr>
         {% endfor %}
       </tbody>
@@ -40,7 +41,7 @@
   </div>
   {% endif %}
   {% else %}
-  <div class="empty-state">暂无{% if is_review_appeal %}查重{% else %}成绩{% endif %}申诉</div>
+  <div class="empty-state">暂无申诉记录</div>
   {% endif %}
 </section>
 {% endblock %}

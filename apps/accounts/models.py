@@ -33,6 +33,7 @@ class UserProfile(models.Model):
         db_index=True,
     )
     display_name = models.CharField("显示名称", max_length=60, blank=True, default="")
+    college = models.CharField("学院", max_length=100, blank=True, default="")
     created_at = models.DateTimeField("创建时间", auto_now_add=True)
     updated_at = models.DateTimeField("更新时间", auto_now=True)
 

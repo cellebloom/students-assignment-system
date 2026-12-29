@@ -17,6 +17,7 @@ def teacher_version(actor, version_id):
     version = get_version_or_404(version_id)
     if get_role(actor) != UserRole.TEACHER or version.submission.assignment.course.teacher_id != actor.pk:
         raise PermissionError("仅本课程教师可以批改")
+    ensure_assignment_access(actor, version.submission.assignment)
     if not version.is_valid:
         raise BusinessError("无效的提交版本不能评分")
     return version

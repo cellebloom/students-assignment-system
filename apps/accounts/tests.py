@@ -43,27 +43,28 @@ class ProfileDisplayNameTests(TestCase):
         UserProfile.objects.create(user=self.student, role="student", display_name="旧名字")
         self.url = reverse("profile-display-name")
 
-    def test_change_display_name(self):
+    def test_profile_renders_read_only_identity(self):
+        self.student.profile.college = "计算机学院"
+        self.student.profile.save(update_fields=["college"])
         self.client.force_login(self.student)
-        response = self.client.post(self.url, {"display_name": "新名字"})
-        self.assertEqual(response.status_code, 302)
-        self.student.profile.refresh_from_db()
-        self.assertEqual(self.student.profile.display_name, "新名字")
-        page = self.client.get(reverse("profile"), follow=True)
-        self.assertContains(page, "显示名称已更新。")
-
-    def test_blank_name_rejected(self):
-        self.client.force_login(self.student)
-        self.client.post(self.url, {"display_name": "   "})
+        response = self.client.get(reverse("profile"))
+        self.assertNotContains(response, "autofocus")
+        self.assertContains(response, "旧名字")
+        self.assertContains(response, "计算机学院")
+        self.assertNotContains(response, 'name="display_name"')
+        self.assertEqual(self.client.post(self.url, {"display_name": "新名字"}).status_code, 403)
         self.student.profile.refresh_from_db()
         self.assertEqual(self.student.profile.display_name, "旧名字")
 
-    def test_requires_login_and_only_affects_self(self):
-        other = get_user_model().objects.create_user(username="name_other", password="Name#2026")
-        from apps.accounts.models import UserProfile
-        UserProfile.objects.create(user=other, role="student", display_name="别人")
+    def test_anonymous_name_change_requires_login(self):
         self.assertRedirects(self.client.post(self.url, {"display_name": "x"}), reverse("login") + "?next=" + self.url)
+
+    def test_admin_home_has_management_navigation(self):
+        admin = get_user_model().objects.create_superuser(username="profile_admin", password="NotUsed#2026")
+        self.client.force_login(admin)
+        response = self.client.get(reverse("dashboard"), follow=True)
+        self.assertContains(response, "管理工作台")
+        self.assertContains(response, "账号管理")
+        self.assertNotContains(response, "教学工作台")
         self.client.force_login(self.student)
-        self.client.post(self.url, {"display_name": "新名字"})
-        other.profile.refresh_from_db()
-        self.assertEqual(other.profile.display_name, "别人")
+        self.assertEqual(self.client.get(reverse("admin-dashboard")).status_code, 403)

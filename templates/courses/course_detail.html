@@ -18,9 +18,11 @@
     </details>
     {% endif %}
   </div>
-  {% if is_teacher %}
-  <button class="btn btn-primary" id="btn-new-assignment">新建作业</button>
-  {% endif %}
+  <div class="d-flex flex-wrap gap-2">
+    {% if is_teacher %}<button class="btn btn-primary" id="btn-new-assignment">新建作业</button>{% endif %}
+    {% if can_delete_course %}<a class="btn btn-outline-danger" href="{% url 'course-delete' course.pk %}">删除课程</a>{% endif %}
+    {% if can_leave_course %}<a class="btn btn-outline-danger" href="{% url 'course-leave' course.pk %}">退课</a>{% endif %}
+  </div>
 </div>
 
 <ul class="nav nav-tabs" id="course-tabs" role="tablist">
@@ -39,25 +41,17 @@
   {% if is_teacher %}
   <div class="tab-pane fade{% if show_course_members %} show active{% endif %}" id="tab-members">
     {% include "courses/join_messages.html" %}
-    {% if can_review_join_requests %}
-    <section class="card mb-3"><div class="card-body">
-      <h2 class="h5">加入申请</h2>
-      {% for application in pending_join_requests %}
-      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 border-bottom py-2">
-        <span>{{ application.student.profile.display_name|default:application.student.username }} · {{ application.student.username }} · {{ application.created_at|date:"Y-m-d H:i" }}</span>
-        <form method="post" class="d-flex gap-2">{% csrf_token %}
-          <input type="hidden" name="application_id" value="{{ application.pk }}">
-          <button class="btn btn-sm btn-outline-primary" type="submit" name="decision" value="approve">通过</button>
-          <button class="btn btn-sm btn-outline-danger" type="submit" name="decision" value="reject">拒绝</button>
-        </form>
-      </div>
-      {% empty %}<p class="text-muted mb-0">暂无待审批申请</p>{% endfor %}
-    </div></section>
-    {% endif %}
     <table class="table table-sm align-middle">
       <thead><tr><th>账号</th><th>姓名</th><th>成员角色</th><th>课程成员状态</th><th></th></tr></thead>
       <tbody id="member-rows"><tr><td colspan="5" class="text-muted">加载中…</td></tr></tbody>
     </table>
+    <div class="list-pagination px-0" aria-label="成员分页">
+      <span id="member-page-info" aria-live="polite"></span>
+      <div class="d-flex gap-2">
+        <button class="btn btn-sm btn-outline-secondary" id="member-prev" type="button" disabled>上一页</button>
+        <button class="btn btn-sm btn-outline-secondary" id="member-next" type="button" disabled>下一页</button>
+      </div>
+    </div>
     <form id="member-form" class="row g-2 align-items-end">
       <div class="col-auto">
         <label class="form-label" for="member-username">账号</label>
@@ -72,6 +66,28 @@
       </div>
       <div class="col-auto"><button class="btn btn-outline-primary" type="submit">添加成员</button></div>
     </form>
+    {% if can_review_join_requests %}
+    <section class="card mt-4"><div class="card-body">
+      <h2 class="h5">加入申请</h2>
+      {% for application in pending_join_requests %}
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 border-bottom py-2">
+        <span>{{ application.student.profile.display_name|default:application.student.username }} · {{ application.student.username }} · {{ application.created_at|date:"Y-m-d H:i" }}</span>
+        <form method="post" class="d-flex gap-2">{% csrf_token %}
+          <input type="hidden" name="application_id" value="{{ application.pk }}">
+          <button class="btn btn-sm btn-outline-primary" type="submit" name="decision" value="approve">通过</button>
+          <button class="btn btn-sm btn-outline-danger" type="submit" name="decision" value="reject">拒绝</button>
+        </form>
+      </div>
+      {% empty %}<p class="text-muted mb-0">暂无待审批申请</p>{% endfor %}
+      {% if pending_join_requests.has_other_pages %}
+      <nav class="d-flex align-items-center gap-3 mt-3" aria-label="加入申请分页">
+        {% if pending_join_requests.has_previous %}<a href="?tab=members&amp;application_page={{ pending_join_requests.previous_page_number }}">上一页</a>{% endif %}
+        <span>{{ pending_join_requests.number }} / {{ pending_join_requests.paginator.num_pages }}</span>
+        {% if pending_join_requests.has_next %}<a href="?tab=members&amp;application_page={{ pending_join_requests.next_page_number }}">下一页</a>{% endif %}
+      </nav>
+      {% endif %}
+    </div></section>
+    {% endif %}
   </div>
   {% endif %}
 </div>
@@ -155,5 +171,5 @@
 window.COURSE_ID = {{ course.id }};
 window.IS_TEACHER = {{ is_teacher|yesno:"true,false" }};
 </script>
-<script src="{% static 'js/course_detail.js' %}?v=assignment-row-links-1"></script>
+<script src="{% static 'js/course_detail.js' %}?v=course-members-1"></script>
 {% endblock %}
