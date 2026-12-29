@@ -53,7 +53,10 @@ class GradingWorkflowTests(TestCase):
         self.assertFalse(Grade.objects.filter(version=self.latest).exists())
 
         self.client.force_login(self.student)
-        self.assertContains(self.client.get(self.assignment_url), "成绩尚未发布")
+        overview = self.client.get(self.assignment_url)
+        self.assertContains(overview, "<dd>未发布</dd>", html=True)
+        self.assertNotContains(overview, "88.50")
+        self.assertContains(self.client.get(self.assignment_url, {"tab": "results"}), "成绩尚未发布")
         self.assertNotContains(self.client.get(self.my_url), "结构清晰")
         self.assertEqual(self.client.get(self.grade_url).status_code, 403)
         self.assertEqual(self.client.get(self.api_url).status_code, 403)
@@ -73,13 +76,14 @@ class GradingWorkflowTests(TestCase):
         self.assertEqual(self.client.post(self.my_url, {"grade_id": grade.pk, "reason": "越权"}).status_code, 404)
 
         self.client.force_login(self.teacher)
-        self.assertContains(self.client.get(self.assignment_url), "待处理成绩申诉")
+        self.assertContains(self.client.get(self.assignment_url, {"tab": "appeals"}), "待处理成绩申诉")
         appeal = Appeal.objects.get()
         self.assertEqual(self.client.post(self.grade_url, {
             "action": "resolve", "appeal_id": appeal.pk, "reply": "已复核",
         }).status_code, 302)
         self.client.force_login(self.student)
         self.assertContains(self.client.get(self.my_url), "已复核")
+        self.assertContains(self.client.get(self.assignment_url, {"tab": "results"}), "已复核")
         self.client.force_login(self.teacher)
         self.assertEqual(self.client.post(self.grade_url, {"action": "withdraw"}).status_code, 302)
         self.client.force_login(self.student)

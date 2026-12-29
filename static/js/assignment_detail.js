@@ -4,7 +4,6 @@
 
   var assignmentId = window.ASSIGNMENT_ID;
   var isTeacher = window.IS_TEACHER;
-  var canSubmit = window.CAN_SUBMIT !== false;
   var statusText = { submitted: '已提交', late: '迟交', not_submitted: '未提交' };
   var submissionPage = 1;
   var progress = null;
@@ -85,24 +84,9 @@
       .always(function () { $('#refresh-submissions').prop('disabled', false); });
   }
 
-  function renderSubmission(submission) {
-    if (!submission || !submission.submission_id) {
-      $('#my-submission').text('尚未提交');
-      return;
-    }
-    var latest = submission.latest_version || {};
-    $('#my-submission').html(
-      '当前状态：<strong>' + Api.escape(submission.needs_resubmission ? '需要重新提交' : submission.grade_status === 'published' ? '已发布成绩' : '已提交 · 待公布成绩') + '</strong> · ' +
-      '最新版本：v' + Api.escape(submission.latest_version_no) + ' · ' +
-      '文件：' + Api.escape(latest.original_name || '-') + ' · ' +
-      '提交时间：' + Api.escape(Api.formatDateTime(submission.latest_submitted_at))
-    );
-  }
-
-  function loadMySubmission() {
+  function loadMySubmissionHistory() {
     Api.get('/api/v1/assignments/' + assignmentId + '/submissions/me/')
       .then(function (data) {
-        renderSubmission(data);
         if (data && data.submission_id) {
           loadVersions(data.submission_id);
         } else {
@@ -110,7 +94,6 @@
         }
       })
       .catch(function (err) {
-        $('#my-submission').text('提交信息加载失败，请刷新页面重试');
         $('#version-rows').html('<tr><td colspan="6" class="text-muted p-3">历史版本未加载，请刷新页面重试</td></tr>');
         Api.showAlert('#page-alert', err.message);
       });
@@ -153,23 +136,27 @@
   }
 
   function loadStats() {
+    $('#refresh-stats').prop('disabled', true);
     Api.get('/api/v1/assignments/' + assignmentId + '/submission-stats/')
       .then(function (data) {
         $('#stats-body').html(
           '<div class="row text-center">' +
           '<div class="col"><div class="fs-5">' + Api.escape(data.recipient_count) + '</div><small class="text-muted">应交</small></div>' +
-          '<div class="col"><div class="fs-5">' + Api.escape(data.submitted_count) + '</div><small class="text-muted">已交</small></div>' +
+          '<div class="col"><div class="fs-5">' + Api.escape(data.required_submitted_count) + '</div><small class="text-muted">应交已交</small></div>' +
           '<div class="col"><div class="fs-5">' + Api.escape(data.not_submitted_count) + '</div><small class="text-muted">未交</small></div>' +
           '<div class="col"><div class="fs-5">' + Api.escape(data.late_count) + '</div><small class="text-muted">迟交</small></div>' +
           '<div class="col"><div class="fs-5">' + (Math.round((data.submission_rate || 0) * 1000) / 10) + '%</div><small class="text-muted">提交率</small></div>' +
           '<div class="col"><div class="fs-5">' + Api.escape(data.version_count) + '</div><small class="text-muted">版本数</small></div>' +
-          '</div>'
+          '</div>' +
+          (data.submitted_count > data.required_submitted_count
+            ? '<p class="text-muted mt-3 mb-0">应交名单外另有 ' + Api.escape(data.submitted_count - data.required_submitted_count) + ' 人提交</p>'
+            : '')
         );
       })
       .catch(function (err) {
-        $('#stats-body').text('统计加载失败，请点击“刷新提交”重试');
+        $('#stats-body').text('统计加载失败，请点击“刷新统计”重试');
         Api.showAlert('#page-alert', err.message);
-      });
+      }).always(function () { $('#refresh-stats').prop('disabled', false); });
   }
 
   function toLocalInput(value) {
@@ -259,9 +246,13 @@
     $('#version-prev').on('click', function () { loadVersions(selectedSubmissionId, versionPage - 1); });
     $('#version-next').on('click', function () { loadVersions(selectedSubmissionId, versionPage + 1); });
     if (isTeacher) {
+      if ($('#stats-body').length) {
+        $('#refresh-stats').on('click', loadStats);
+        loadStats();
+      }
+      if (!$('#submission-rows').length) return;
       loadSubmissions();
-      loadStats();
-      loadGradingProgress();
+      if ($('#grading-progress').length) loadGradingProgress();
       $('#publish-all-grades').on('click', function () {
         if (!progress || !progress.drafts || !confirm('确认统一发布 ' + progress.drafts + ' 份成绩？仍有 ' + progress.ungraded + ' 人待批改。')) return;
         $(this).prop('disabled', true);
@@ -272,7 +263,7 @@
           }).catch(function (err) { Api.showAlert('#page-alert', err.message); })
           .always(loadGradingProgress);
       });
-      $('#refresh-submissions').on('click', function () { loadSubmissions(); loadStats(); loadGradingProgress(); });
+      $('#refresh-submissions').on('click', function () { loadSubmissions(); if ($('#grading-progress').length) loadGradingProgress(); });
       $('#submission-prev').on('click', function () { loadSubmissions(submissionPage - 1); });
       $('#submission-next').on('click', function () { loadSubmissions(submissionPage + 1); });
       $('#submission-rows').on('click', '.view-versions', function () {
@@ -282,14 +273,10 @@
       });
       return;
     }
-    loadMySubmission();
+    if ($('#version-card').length) loadMySubmissionHistory();
 
     $('#upload-form').on('submit', function (event) {
       event.preventDefault();
-      if (!canSubmit) {
-        Api.showAlert('#page-alert', '当前状态下不能上传作业');
-        return;
-      }
       var input = document.getElementById('upload-file');
       if (!input.files || !input.files.length) {
         Api.showAlert('#page-alert', '请选择要上传的文件');
@@ -299,13 +286,15 @@
       formData.append('file', input.files[0]);
       $('#btn-upload').prop('disabled', true).text('上传中…');
       Api.post('/api/v1/assignments/' + assignmentId + '/submissions/', formData, { form: true })
-        .then(function (data) {
-          Api.showAlert('#page-alert', '上传成功，版本 v' + data.version_no, 'success');
-          $('#upload-form')[0].reset();
-          loadMySubmission();
-        })
-        .catch(function (err) { Api.showAlert('#page-alert', err.message); })
-        .always(function () { $('#btn-upload').prop('disabled', false).text('上传作业'); });
+        .then(function () { window.location.reload(); })
+        .catch(function (err) {
+          if (err.code === 'ASSIGNMENT_CLOSED' || err.code === 'RESUBMIT_NOT_ALLOWED') {
+            window.location.reload();
+            return;
+          }
+          Api.showAlert('#page-alert', err.message);
+          $('#btn-upload').prop('disabled', false).text('上传作业');
+        });
     });
   });
 })(window, jQuery);

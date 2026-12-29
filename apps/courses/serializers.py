@@ -3,15 +3,13 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from .models import MemberRole
-from .semesters import semester_options
+from .models import JoinPolicy, MemberRole
+from .semesters import is_valid_semester
 
 
 def validate_semester(value: str) -> str:
-    """限制为「年份 + 春/秋」的可选学期，取值由 semester_options() 单点决定。"""
-    allowed = semester_options()
-    if value not in allowed:
-        raise serializers.ValidationError("请从可选学期中选择：%s" % "、".join(allowed))
+    if not is_valid_semester(value):
+        raise serializers.ValidationError("学期须为四位年份加春或秋，例如 2035秋。")
     return value
 
 
@@ -23,6 +21,7 @@ class CourseCreateSerializer(serializers.Serializer):
     )
     name = serializers.CharField(max_length=120, trim_whitespace=True)
     semester = serializers.CharField(max_length=30, trim_whitespace=True, validators=[validate_semester])
+    join_policy = serializers.ChoiceField(choices=JoinPolicy.choices, default=JoinPolicy.APPROVAL)
 
 
 class MemberCreateSerializer(serializers.Serializer):

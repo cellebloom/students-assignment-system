@@ -234,7 +234,7 @@ class WorkflowTests(TestCase):
 
         old_course = Course.objects.create(code="C", name="课程", teacher=self.teacher, semester="2025秋")
         old_assignment = Assignment.objects.create(
-            course=old_course, created_by=self.teacher, title="往年作业",
+            course=old_course, created_by=self.teacher, title=self.assignment.title,
             deadline=timezone.now() - timedelta(days=1), status="published",
         )
         old_student = User.objects.create_user("old_student")
@@ -477,7 +477,7 @@ class WorkflowTests(TestCase):
         self.assertContains(page, "历史查重记录")
         self.assertEqual(page.context["selected"], latest)
         self.assertEqual(self.client.get(path, {"task": old.pk}).context["selected"], old)
-        self.assertContains(self.client.get(f"/assignments/{self.assignment.pk}/"), "进入查重")
+        self.assertContains(self.client.get(f"/assignments/{self.assignment.pk}/"), f'href="/assignments/{self.assignment.pk}/plagiarism/"')
         self.assertNotContains(self.client.get(f"/assignments/{self.assignment.pk}/"), 'id="run-check"')
         other = Assignment.objects.create(
             course=self.course, created_by=self.teacher, title="另一份作业",

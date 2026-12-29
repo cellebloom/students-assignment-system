@@ -1,0 +1,13 @@
+<div class="work-list">
+  {% for item in assignments %}
+  <a class="work-item" href="{% url 'assignment-detail' item.pk %}">
+    {% if show_attention %}<span class="work-state pending" aria-hidden="true">!</span>{% endif %}
+    <div>
+      <h3>{{ item.title }}</h3>
+      <p>{{ item.course.name }} · {% if item.overview_key == 'resubmit' %}重交截止{% else %}截止{% endif %} {{ item.action_deadline|date:"m月d日 H:i" }}</p>
+    </div>
+    <span class="status-pill {{ item.overview_tone }}">{{ item.overview_status }}</span>
+    <span class="activity-arrow" aria-hidden="true">›</span>
+  </a>
+  {% empty %}<div class="empty-state">{{ empty_text }}</div>{% endfor %}
+</div>

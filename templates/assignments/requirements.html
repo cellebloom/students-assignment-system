@@ -1,0 +1,15 @@
+<section class="assignment-requirements">
+  {% if assignment.description %}
+  <h2>题目</h2>
+  <div class="assignment-problem">{{ assignment.description|linebreaksbr }}</div>
+  {% endif %}
+  {% if assignment.attachment %}
+  <div class="assignment-attachments">
+    <h2>作业附件</h2>
+    <a class="assignment-download" href="{% url 'api-assignment-attachment-download' assignment.pk %}">
+      <span class="assignment-download-icon" aria-hidden="true">↓</span>
+      <span class="assignment-download-file"><strong>{{ assignment.attachment_name }}</strong><small>{{ assignment.attachment_size|filesizeformat }}</small></span>
+    </a>
+  </div>
+  {% endif %}
+</section>

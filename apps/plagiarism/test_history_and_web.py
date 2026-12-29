@@ -114,8 +114,8 @@ class CrossYearPlagiarismTests(TestCase):
         task = self._run(include_history=True)
         self.assertTrue(task.include_history)
         self.assertEqual(task.items.filter(scope=TaskItem.Scope.HISTORY).count(), 1)
-        # 6 pairs: 1 current-current + 2 current-history + 0 history-history
-        self.assertEqual(task.results.count(), 3)
+        # The report counts all three comparisons and stores only flagged historical pairs.
+        self.assertEqual(task.results.count(), 2)
         self.assertTrue(task.results.filter(left__scope=TaskItem.Scope.CURRENT, right__scope=TaskItem.Scope.CURRENT).exists())
         self.assertEqual(task.results.filter(left__scope=TaskItem.Scope.HISTORY, right__scope=TaskItem.Scope.HISTORY).count(), 0)
 
@@ -123,6 +123,7 @@ class CrossYearPlagiarismTests(TestCase):
         data = report(task)
         self.assertEqual(data["current_count"], 2)
         self.assertEqual(data["history_count"], 1)
+        self.assertEqual(data["checked_pairs"], 3)
         self.assertTrue(data["include_history"])
         # No current-current pair reaches the threshold; exactly one
         # current-history pair does (the other student is unrelated).
@@ -168,7 +169,12 @@ class CrossYearPlagiarismTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         self.assertTrue(response.json()["data"]["include_history"])
         task = PlagiarismTask.objects.latest("id")
+        self.assertEqual(task.history_range, "all")
         self.assertEqual(task.items.filter(scope=TaskItem.Scope.HISTORY).count(), 1)
+        self.old_assignment.title = "不同题目"
+        self.old_assignment.save(update_fields=["title"])
+        response = self.client.post(url, {"threshold": 0.8, "include_history": True}, format="json")
+        self.assertEqual(response.json()["data"]["history_count"], 0)
         response = self.client.post(url, {"threshold": 0.8}, format="json")
         self.assertEqual(response.status_code, 201, response.content)
         self.assertFalse(response.json()["data"]["include_history"])

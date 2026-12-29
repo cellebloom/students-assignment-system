@@ -3,14 +3,13 @@
 {% block title %}作业查重 · {{ assignment.title }}{% endblock %}
 {% block main_class %} comparison-main{% endblock %}
 {% block content %}
-<div class="page-heading comparison-heading">
-  <div>
-    <h1>作业查重</h1>
-    <p>{{ assignment.course.name }} · {{ assignment.title }}</p>
-  </div>
-  <a class="btn btn-outline-primary" href="{% url 'assignment-detail' assignment.pk %}">返回作业详情</a>
-  <a class="btn btn-outline-secondary" href="{% url 'web-compare-page' assignment.pk %}">网上比对</a>
-</div>
+<nav aria-label="breadcrumb"><ol class="breadcrumb">
+  <li class="breadcrumb-item"><a href="{% url 'course-list' %}">我的课程</a></li>
+  <li class="breadcrumb-item"><a href="{% url 'course-detail' assignment.course_id %}">{{ assignment.course.name }}</a></li>
+  <li class="breadcrumb-item active">{{ assignment.title }}</li>
+</ol></nav>
+{% include "assignments/assignment_tabs.html" with is_teacher=True active_tab='plagiarism' %}
+<h1 class="assignment-title mb-3">{{ assignment.title }}</h1>
 <section class="card mb-3">
   <div class="card-body">
     <p class="text-muted">有效提交 {{ submitted_count }} 份提交{% if comparable_count is not None %} · 可文本比较 {{ comparable_count }} 份提交{% endif %}</p>
@@ -41,7 +40,7 @@
       <label class="visually-hidden" for="check-history">选择查重记录</label>
       <select class="form-select" id="check-history" name="task" {% if not history %}disabled{% endif %}>
         {% for task in history %}
-        <option value="{{ task.id }}" {% if task == selected %}selected{% endif %}>#{{ task.id }} · {{ task.created_at|date:"Y-m-d H:i" }} · 阈值 {{ task.threshold }} · {% if task.status == 'completed' %}已完成{% elif task.status == 'failed' %}失败{% elif task.status == 'running' %}执行中{% else %}待执行{% endif %}</option>
+        <option value="{{ task.id }}" {% if task == selected %}selected{% endif %}>{{ task.created_at|date:"Y-m-d H:i:s" }} · 阈值 {{ task.threshold }} · {% if task.status == 'completed' %}已完成{% elif task.status == 'failed' %}失败{% elif task.status == 'running' %}执行中{% else %}待执行{% endif %}</option>
         {% empty %}<option>尚无查重任务</option>{% endfor %}
       </select>
     </div>
@@ -55,5 +54,5 @@
 window.ASSIGNMENT_ID = {{ assignment.id }};
 window.PLAGIARISM_TASK_ID = {{ selected.pk|default:"null" }};
 </script>
-<script src="{% static 'js/plagiarism.js' %}?v=history-range-1"></script>
+<script src="{% static 'js/plagiarism.js' %}?v=check-label-1"></script>
 {% endblock %}

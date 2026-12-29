@@ -194,7 +194,10 @@ def create_task(actor, assignment, threshold, include_history=False, history_ran
     )
     if history_range and history_range not in PlagiarismTask.HistoryRange.values:
         raise BusinessError("历史查重范围无效")
-    include_history = bool(include_history or history_range)
+    # Accept the old API flag, but apply the same rules as the current menu.
+    if include_history and not history_range:
+        history_range = PlagiarismTask.HistoryRange.ALL
+    include_history = bool(history_range)
     history_versions = historical_versions(assignment, history_range) if include_history else []
     if not versions or len(versions) > 100 or (len(versions) < 2 and not (history_range and history_versions)):
         raise BusinessError("查重需要至少两份可比较的提交，本次作业最多支持100份")
@@ -239,7 +242,7 @@ def create_task(actor, assignment, threshold, include_history=False, history_ran
     return task
 
 
-def historical_versions(assignment, history_range=""):
+def historical_versions(assignment, history_range=PlagiarismTask.HistoryRange.ALL):
     """Select earlier offerings of this course and skip self-comparisons."""
     current_term = semester_order(assignment.course.semester)
     if current_term is None:
@@ -262,6 +265,7 @@ def historical_versions(assignment, history_range=""):
     candidates = (
         SubmissionVersion.objects.filter(
             submission__assignment__course_id__in=selected_courses,
+            submission__assignment__title__iexact=assignment.title,
             submission__assignment__status__in=["published", "closed"],
             is_valid=True,
             version_no=F("submission__latest_version_no"),
@@ -270,8 +274,6 @@ def historical_versions(assignment, history_range=""):
         .select_related("submission__assignment__course", "submission__student")
         .order_by("submission__assignment__course__semester", "submission__assignment__course_id", "id")
     )
-    if history_range:
-        candidates = candidates.filter(submission__assignment__title__iexact=assignment.title)
     seen = set()
     versions = []
     for version in candidates:
@@ -280,8 +282,6 @@ def historical_versions(assignment, history_range=""):
             continue
         seen.add(key)
         versions.append(version)
-        if not history_range and len(versions) == 100:
-            break
     return versions
 
 

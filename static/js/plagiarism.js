@@ -153,7 +153,7 @@ $(function () {
     var involved = groups.reduce(function (count, group) { return count + group.members.length; }, 0);
     var $summary = $('<section class="card mb-3">').appendTo($result);
     var $body = $('<div class="card-body">').appendTo($summary);
-    $('<h5>').text('任务 #' + data.id + ' · ' + (statusText[data.status] || data.status)).appendTo($body);
+    $('<h5>').text('查重结果 · ' + (statusText[data.status] || data.status)).appendTo($body);
     var currentCount = data.current_count != null ? data.current_count : currentItems.length;
     var historyNote = data.include_history ? ' · 往年参考 ' + (data.history_count || 0) + ' 份' : '';
     var skippedNote = skipped.length ? ' · 排除 ' + skipped.length + ' 份提交' : '';

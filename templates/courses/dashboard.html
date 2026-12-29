@@ -3,21 +3,41 @@
 {% block content %}
 <div class="role-dashboard {% if is_teacher %}teacher-dashboard{% else %}student-dashboard{% endif %}">
   <div class="welcome-line"><span>你好，{{ display_name }}</span><span>{% now "Y年m月d日" %} · 北京时间</span></div>
+  {% if is_teacher %}
   <section class="study-hero">
     <div class="hero-copy">
-      <h1>{% if is_teacher %}教学工作台{% else %}学习首页{% endif %}</h1>
-      <a class="btn btn-primary" href="{% url 'assignment-list' %}">{% if is_teacher %}管理课程作业{% else %}查看全部作业{% endif %} <span aria-hidden="true">↗</span></a>
+      <h1>教学工作台</h1>
+      <a class="btn btn-primary" href="{% url 'assignment-list' %}">管理课程作业 <span aria-hidden="true">↗</span></a>
     </div>
     <div class="hero-art" aria-hidden="true"><div class="art-orbit"></div><div class="art-window"><div class="art-window-bar"><i></i><i></i><i></i></div><div class="art-note"><div class="art-line"></div><div class="art-line short"></div><div class="art-check">✓</div></div></div><div class="art-book book-one"></div><div class="art-book book-two"></div><div class="floating-note">✦</div><div class="art-pencil"></div></div>
   </section>
+
+  {% else %}
+  <section class="student-hero" aria-labelledby="student-home-title">
+    <div class="student-hero-intro">
+      <h1 id="student-home-title">学习首页</h1>
+      <a class="btn btn-primary" href="{% url 'assignment-list' %}">查看本学期作业 <span aria-hidden="true">↗</span></a>
+    </div>
+    <div class="student-hero-art" aria-hidden="true">
+      <span class="student-hero-books"></span>
+      <span class="student-hero-notebook"></span>
+      <span class="student-hero-pencil"></span>
+      <span class="student-hero-check"></span>
+    </div>
+  </section>
+  {% endif %}
 
   {% if is_teacher %}
   <section class="panel mb-4">
     <div class="panel-heading"><h2>教学工具</h2></div>
     <div class="metric-grid" style="padding:0 24px 24px;margin:0">
-      <div class="metric-card"><div class="metric-label">待批改（草稿成绩）</div><strong>{{ teacher_pending_grade_count }}</strong></div>
-      <div class="metric-card"><div class="metric-label">待处理成绩申诉</div><strong>{{ teacher_pending_appeal_count }}</strong></div>
-      <div class="metric-card"><div class="metric-label">待处理查重申诉</div><strong>{{ teacher_pending_review_appeal_count }}</strong></div>
+      {% for card in teacher_task_cards %}
+        {% if is_admin %}<div class="metric-card">{% else %}
+        <a class="metric-card teacher-task-card" href="{% url 'teaching-tasks' card.kind %}">{% endif %}
+          <div class="metric-label">{{ card.label }}{% if not is_admin %}<span aria-hidden="true">↗</span>{% endif %}</div>
+          <strong>{{ card.count }}</strong>
+        {% if is_admin %}</div>{% else %}</a>{% endif %}
+      {% endfor %}
     </div>
     <div class="entry-grid teacher-entry-grid">
       <a href="{% url 'course-list' %}" class="entry-card"><span class="entry-icon">▤</span><h3>课程管理</h3><span class="entry-arrow">↗</span></a>
@@ -33,12 +53,15 @@
       {% for item in teacher_course_summaries %}
       <article class="teacher-course-summary">
         <div class="course-summary-top">
-          <div><span class="course-code">{{ item.course.code }}</span><h3><a href="{% url 'course-detail' item.course.pk %}">{{ item.course.name }}</a></h3><p>{{ item.student_count }} 名学生 · {{ item.assignment_count }} 份已发布作业</p></div>
-          <a class="course-detail-link" href="{% url 'course-detail' item.course.pk %}">进入课程 ↗</a>
+          <div><span class="course-code">{{ item.course.code }} · {{ item.course.semester }}</span><h3><a href="{% url 'course-detail' item.course.pk %}">{{ item.course.name }}</a></h3><p>{{ item.student_count }} 名学生 · {{ item.assignment_count }} 份已发布作业</p></div>
+          <div class="course-summary-links">
+            <a class="course-detail-link" href="{% url 'course-detail' item.course.pk %}">进入课程 ↗</a>
+            <a class="course-detail-link" href="{% url 'course-detail' item.course.pk %}?tab=members">课程成员 ↗</a>
+          </div>
         </div>
         <div class="assignment-submit-list">
           {% for assignment_item in item.assignments %}
-          <a class="assignment-submit-row" href="{% url 'assignment-detail' assignment_item.assignment.pk %}">
+          <a class="assignment-submit-row" href="{% url 'assignment-detail' assignment_item.assignment.pk %}?tab=submissions">
             <div class="assignment-submit-main">
               <div class="assignment-title-line"><h4>{{ assignment_item.assignment.title }}</h4><span class="status-pill {% if assignment_item.assignment.status == 'published' %}green{% else %}muted{% endif %}">{{ assignment_item.assignment.get_status_display }}</span></div>
               <p>截止 {{ assignment_item.assignment.deadline|date:"m月d日 H:i" }}</p>
@@ -57,57 +80,38 @@
       <div class="panel-heading"><h2>最近收到的作业</h2><a href="{% url 'assignment-list' %}">查看全部作业 ↗</a></div>
       <div class="work-list">
         {% for submission in teacher_recent_submissions %}
-        <a class="work-item" href="{% url 'assignment-detail' submission.assignment.pk %}"><span class="work-state received">✓</span><div><h3>{{ submission.student_name }} · {{ submission.assignment.title }}</h3><p>{{ submission.assignment.course.name }} · {{ submission.latest_submitted_at|date:"m月d日 H:i" }}</p></div><span class="activity-arrow">›</span></a>
+        <a class="work-item" href="{% url 'assignment-detail' submission.assignment.pk %}?tab=submissions"><span class="work-state received">✓</span><div><h3>{{ submission.student_name }} · {{ submission.assignment.title }}</h3><p>{{ submission.assignment.course.name }} · {{ submission.latest_submitted_at|date:"m月d日 H:i" }}</p></div><span class="activity-arrow">›</span></a>
         {% empty %}<div class="empty-state">暂时还没有学生提交</div>{% endfor %}
       </div>
     </section>
   </div>
   {% else %}
-  <div class="student-work-grid">
-    <section class="panel">
+  <div class="student-home-grid">
+    <section class="panel student-grade-summary">
       <div class="panel-heading"><h2>成绩汇总</h2></div>
-      <div class="metric-grid" style="margin:0;padding:0 24px 24px;grid-template-columns:repeat(3,1fr)">
-        <div class="metric-card"><div class="metric-label">已发布成绩的作业</div><strong>{{ student_published_grade_count }}</strong></div>
-        <div class="metric-card"><div class="metric-label">已提交待公布成绩</div><strong>{{ student_awaiting_grade_count }}</strong></div>
-        <div class="metric-card"><div class="metric-label">待完成作业</div><strong>{{ pending_count }}</strong></div>
+      <div class="metric-grid student-grade-grid">
+        <a class="metric-card student-summary-link" href="{% url 'assignment-list' %}?status=graded"><div class="metric-label">已发布成绩的作业</div><strong>{{ student_published_grade_count }}</strong></a>
+        <a class="metric-card student-summary-link" href="{% url 'assignment-list' %}?status=submitted"><div class="metric-label">已提交待公布成绩</div><strong>{{ student_awaiting_grade_count }}</strong></a>
+        <a class="metric-card student-summary-link" href="{% url 'assignment-list' %}?status=todo"><div class="metric-label">待完成作业</div><strong>{{ pending_count }}</strong></a>
       </div>
     </section>
-  </div>
-  <div class="student-work-grid">
     <section class="panel pending-panel">
       <div class="panel-heading">
-        <div><h2>待完成作业 <span class="heading-count">{{ pending_count }}</span></h2></div>
-        <a href="{% url 'assignment-list' %}">全部作业 ↗</a>
+        <h2>待完成作业 <span class="heading-count">{{ pending_count }}</span></h2>
+        <a href="{% url 'assignment-list' %}?status=todo">查看全部 ↗</a>
       </div>
-      <div class="work-list">
-        {% for item in student_pending_assignments %}
-        <a class="work-item" href="{% url 'assignment-detail' item.pk %}"><span class="work-state pending">!</span><div><h3>{{ item.title }}</h3><p>{{ item.course.name }} · 截止 {{ item.deadline|date:"m月d日 H:i" }}</p></div><span class="status-pill {{ item.overview_tone }}">{{ item.overview_status }}</span><span class="activity-arrow">›</span></a>
-        {% empty %}<div class="empty-state">当前没有待完成作业</div>{% endfor %}
-      </div>
+      {% include "courses/student_work_list.html" with assignments=student_pending_assignments empty_text="当前没有待完成作业" only %}
     </section>
     <section class="panel">
+      <div class="panel-heading"><h2>近期截止</h2></div>
+      {% include "courses/student_work_list.html" with assignments=student_upcoming_assignments show_attention=True empty_text="未来 7 天暂无待交作业" only %}
+    </section>
+    <section class="panel student-recent-submissions">
       <div class="panel-heading"><h2>最近提交记录</h2><a href="{% url 'assignment-list' %}">本学期作业 ↗</a></div>
       <div class="work-list">
         {% for submission in student_recent_submissions %}
         <a class="work-item" href="{% url 'assignment-detail' submission.assignment.pk %}"><span class="work-state submitted">✓</span><div><h3>{{ submission.assignment.title }}</h3><p>{{ submission.assignment.course.name }} · {{ submission.latest_submitted_at|date:"m月d日 H:i" }}</p></div><span class="activity-arrow">›</span></a>
         {% empty %}<div class="empty-state">还没有提交记录</div>{% endfor %}
-      </div>
-    </section>
-  </div>
-  <div class="student-lower-grid">
-    <section class="panel">
-      <div class="panel-heading"><h2>学习入口</h2></div>
-      <div class="entry-grid student-entry-grid">
-        <a href="{% url 'course-list' %}" class="entry-card"><span class="entry-icon">▤</span><h3>我的课程</h3><span class="entry-arrow">↗</span></a>
-        <a href="{% url 'assignment-list' %}" class="entry-card"><span class="entry-icon violet">▧</span><h3>作业列表</h3><span class="entry-arrow">↗</span></a>
-      </div>
-    </section>
-    <section class="panel" id="recent-courses">
-      <div class="panel-heading"><h2>继续学习</h2><a href="{% url 'course-list' %}">全部课程 ↗</a></div>
-      <div class="compact-course-list">
-        {% for course in recent_courses %}
-        <a class="compact-course" href="{% url 'course-detail' course.pk %}"><span class="compact-course-mark cover-{% cycle 'blue' 'teal' 'violet' %}">{{ course.code|slice:":2" }}</span><div><h3>{{ course.name }}</h3><p>{{ course.teacher_name }} · {{ course.semester }}</p></div><span class="activity-arrow">›</span></a>
-        {% empty %}<div class="empty-state">暂无课程</div>{% endfor %}
       </div>
     </section>
   </div>

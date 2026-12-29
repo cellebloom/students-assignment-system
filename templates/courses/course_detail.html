@@ -6,12 +6,13 @@
   <div>
     <h4 class="mb-0">{{ course.name }}</h4>
     <small class="text-muted">{{ course.code }}{% if course_offerings|length < 2 %} · {{ course.semester }}{% endif %}</small>
+    {% if can_review_join_requests %}<small class="text-muted"> · {{ course.get_join_policy_display }}</small>{% endif %}
     {% if course_offerings|length > 1 %}
     <details class="mt-2">
       <summary>学期 · {{ course.semester }}</summary>
       <ul class="list-unstyled ps-3 mt-2 mb-0">
         {% for offering in course_offerings %}
-          <li>{% if offering.pk == course.pk %}<span aria-current="page">{{ offering.semester }}</span>{% else %}<a href="{% url 'course-detail' offering.pk %}">{{ offering.semester }}</a>{% endif %}</li>
+          <li>{% if offering.pk == course.pk %}<span aria-current="page">{{ offering.semester }}</span>{% else %}<a href="{% url 'course-detail' offering.pk %}{% if show_course_members %}?tab=members{% endif %}">{{ offering.semester }}</a>{% endif %}</li>
         {% endfor %}
       </ul>
     </details>
@@ -23,24 +24,40 @@
 </div>
 
 <ul class="nav nav-tabs" id="course-tabs" role="tablist">
-  <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-assignments" type="button">作业</button></li>
-  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-members" type="button">成员</button></li>
+  <li class="nav-item"><button class="nav-link{% if not show_course_members %} active{% endif %}" data-bs-toggle="tab" data-bs-target="#tab-assignments" type="button" role="tab" aria-selected="{{ show_course_members|yesno:'false,true' }}">作业</button></li>
+  {% if is_teacher %}<li class="nav-item"><button class="nav-link{% if show_course_members %} active{% endif %}" data-bs-toggle="tab" data-bs-target="#tab-members" type="button" role="tab" aria-selected="{{ show_course_members|yesno:'true,false' }}">课程成员</button></li>{% endif %}
 </ul>
 
+<div id="assignment-alert" class="alert d-none mt-3" role="alert"></div>
 <div class="tab-content pt-3">
-  <div class="tab-pane fade show active" id="tab-assignments">
-    <div id="assignment-alert" class="alert d-none"></div>
+  <div class="tab-pane fade{% if not show_course_members %} show active{% endif %}" id="tab-assignments">
     <table class="table table-sm align-middle">
       <thead><tr><th>标题</th><th>截止时间</th><th>状态</th><th>迟交规则</th><th></th></tr></thead>
       <tbody id="assignment-rows"><tr><td colspan="5" class="text-muted">加载中…</td></tr></tbody>
     </table>
   </div>
-  <div class="tab-pane fade" id="tab-members">
+  {% if is_teacher %}
+  <div class="tab-pane fade{% if show_course_members %} show active{% endif %}" id="tab-members">
+    {% include "courses/join_messages.html" %}
+    {% if can_review_join_requests %}
+    <section class="card mb-3"><div class="card-body">
+      <h2 class="h5">加入申请</h2>
+      {% for application in pending_join_requests %}
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 border-bottom py-2">
+        <span>{{ application.student.profile.display_name|default:application.student.username }} · {{ application.student.username }} · {{ application.created_at|date:"Y-m-d H:i" }}</span>
+        <form method="post" class="d-flex gap-2">{% csrf_token %}
+          <input type="hidden" name="application_id" value="{{ application.pk }}">
+          <button class="btn btn-sm btn-outline-primary" type="submit" name="decision" value="approve">通过</button>
+          <button class="btn btn-sm btn-outline-danger" type="submit" name="decision" value="reject">拒绝</button>
+        </form>
+      </div>
+      {% empty %}<p class="text-muted mb-0">暂无待审批申请</p>{% endfor %}
+    </div></section>
+    {% endif %}
     <table class="table table-sm align-middle">
       <thead><tr><th>账号</th><th>姓名</th><th>成员角色</th><th>课程成员状态</th><th></th></tr></thead>
       <tbody id="member-rows"><tr><td colspan="5" class="text-muted">加载中…</td></tr></tbody>
     </table>
-    {% if is_teacher %}
     <form id="member-form" class="row g-2 align-items-end">
       <div class="col-auto">
         <label class="form-label" for="member-username">账号</label>
@@ -55,8 +72,8 @@
       </div>
       <div class="col-auto"><button class="btn btn-outline-primary" type="submit">添加成员</button></div>
     </form>
-    {% endif %}
   </div>
+  {% endif %}
 </div>
 
 {% if is_teacher %}
@@ -138,5 +155,5 @@
 window.COURSE_ID = {{ course.id }};
 window.IS_TEACHER = {{ is_teacher|yesno:"true,false" }};
 </script>
-<script src="{% static 'js/course_detail.js' %}?v=title-links-1"></script>
+<script src="{% static 'js/course_detail.js' %}?v=assignment-row-links-1"></script>
 {% endblock %}

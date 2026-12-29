@@ -8,14 +8,15 @@ from __future__ import annotations
 import datetime
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import UserProfile, UserRole
+from apps.assignments.models import Assignment, AssignmentRecipient, LatePolicy, RecipientStatus
 from apps.audit.models import OperationLog
 
-from .models import Course, CourseMember, MemberRole, MemberStatus
+from .models import Course, CourseJoinRequest, CourseMember, JoinPolicy, MemberRole, MemberStatus
 from .semesters import current_semester, semester_options
 from .services import add_member
 
@@ -288,11 +289,14 @@ class CourseMemberApiTests(BaseCourseTestCase):
         response = self.client.delete(self.members_url() + "%d/" % self.student.pk)
         self.assertEqual(response.status_code, 403, response.content)
 
-    def test_member_list_is_readable_by_member(self):
-        self.client.force_authenticate(self.student)
+    def test_student_cannot_view_course_member_list(self):
+        self.client.force_login(self.student)
         response = self.client.get(self.members_url())
-        self.assertEqual(response.status_code, 200, response.content)
-        self.assertEqual(response.json()["data"]["total"], 1)
+        self.assertEqual(response.status_code, 403, response.content)
+        course_page = self.client.get(f"/courses/{self.course.pk}/")
+        self.assertEqual(course_page.status_code, 200)
+        self.assertNotContains(course_page, 'id="tab-members"')
+        self.assertNotContains(course_page, 'data-bs-target="#tab-members"')
 
     def test_outsider_cannot_list_members(self):
         self.client.force_authenticate(self.outsider)
@@ -382,9 +386,17 @@ class SemesterRuleTests(BaseCourseTestCase):
                 )
                 self.assertEqual(response.status_code, 201, response.content)
 
+    def test_semesters_outside_initial_picker_window_are_accepted(self):
+        self.client.force_authenticate(self.teacher)
+        for semester in ("1990春", "2090秋"):
+            with self.subTest(semester=semester):
+                response = self.client.post(self.url, self.payload(semester=semester), format="json")
+                self.assertEqual(response.status_code, 201, response.content)
+                self.assertEqual(response.json()["data"]["semester"], semester)
+
     def test_rejected_semesters(self):
         self.client.force_authenticate(self.teacher)
-        for semester in ("2026", "2026夏", "2026冬", "26秋", "2026年秋季", "2026 秋", "秋2026"):
+        for semester in ("2026", "2026夏", "2026冬", "26秋", "2026年秋季", "2026 秋", "秋2026", "0000春", "10000秋"):
             with self.subTest(semester=semester):
                 response = self.client.post(self.url, self.payload(semester=semester), format="json")
                 self.assertEqual(response.status_code, 400, response.content)
@@ -512,3 +524,96 @@ class CoursePageRenderTests(BaseCourseTestCase):
         script = (Path(settings.BASE_DIR) / "static" / "js" / "course_detail.js").read_text(encoding="utf-8")
         self.assertIn("btn-restore-member", script)
         self.assertIn("confirm(", script)
+
+
+
+class CourseJoinPageTests(BaseCourseTestCase):
+    url = "/courses/join/"
+
+    def setUp(self):
+        super().setUp()
+        self.client = Client()
+        self.course.semester = current_semester()
+        self.course.save(update_fields=["semester"])
+        self.course_url = f"/courses/{self.course.pk}/"
+
+    def test_search_defaults_to_current_semester_and_accepts_course_code(self):
+        Course.objects.create(
+            code=self.course.code, name="过去的课程", semester="2020秋", teacher=self.teacher,
+        )
+        self.client.force_login(self.outsider)
+        self.assertContains(self.client.get("/courses/"), self.url)
+        response = self.client.get(self.url, {"q": self.course.code.lower()})
+        self.assertContains(response, self.course.name)
+        self.assertNotContains(response, "过去的课程")
+        self.assertContains(self.client.get(self.url, {"q": "过去", "semester": "2020秋"}), "过去的课程")
+
+    def test_direct_join_is_idempotent_and_removed_member_cannot_bypass_removal(self):
+        self.course.join_policy = JoinPolicy.DIRECT
+        self.course.save(update_fields=["join_policy"])
+        self.client.force_login(self.outsider)
+        for _ in range(2):
+            self.assertContains(self.client.post(self.url, {"course_id": self.course.pk}, follow=True), "已加入课程")
+        membership = CourseMember.objects.get(course=self.course, user=self.outsider)
+        self.assertEqual(self.client.get(self.course_url).status_code, 200)
+        membership.status = MemberStatus.REMOVED
+        membership.save(update_fields=["status"])
+        self.assertContains(self.client.post(self.url, {"course_id": self.course.pk}, follow=True), "已被移出")
+        self.assertEqual(self.client.get(self.course_url).status_code, 404)
+
+    def test_late_join_adds_only_assignments_still_accepting_submissions(self):
+        now = timezone.now()
+        assignments = {
+            name: Assignment.objects.create(
+                course=self.course, created_by=self.teacher, title=name, status=status,
+                deadline=now + datetime.timedelta(days=days), late_policy=policy,
+            )
+            for name, status, days, policy in [
+                ("open", "published", 2, LatePolicy.REJECT),
+                ("late", "published", -2, LatePolicy.MARK_LATE),
+                ("past", "published", -2, LatePolicy.REJECT),
+                ("closed", "closed", 2, LatePolicy.ALLOW),
+                ("draft", "draft", 2, LatePolicy.ALLOW),
+            ]
+        }
+        AssignmentRecipient.objects.create(
+            assignment=assignments["late"], student=self.outsider, status=RecipientStatus.EXEMPT,
+        )
+        self.course.join_policy = JoinPolicy.DIRECT
+        self.course.save(update_fields=["join_policy"])
+        self.client.force_login(self.outsider)
+        self.client.post(self.url, {"course_id": self.course.pk})
+        self.assertEqual(
+            dict(AssignmentRecipient.objects.filter(student=self.outsider).values_list("assignment__title", "status")),
+            {"open": RecipientStatus.REQUIRED, "late": RecipientStatus.EXEMPT},
+        )
+
+    def test_join_request_requires_own_teacher_approval(self):
+        assignment = Assignment.objects.create(
+            course=self.course, created_by=self.teacher, title="先发布的作业", status="published",
+            deadline=timezone.now() + datetime.timedelta(days=1),
+        )
+        self.client.force_login(self.outsider)
+        self.assertContains(self.client.post(self.url, {"course_id": self.course.pk}, follow=True), "待教师审批")
+        self.assertEqual(self.client.get(self.course_url).status_code, 404)
+        self.assertFalse(AssignmentRecipient.objects.filter(assignment=assignment, student=self.outsider).exists())
+        application = CourseJoinRequest.objects.get(course=self.course, student=self.outsider)
+        approval = {"application_id": application.pk, "decision": "approve"}
+        self.client.force_login(self.other_teacher)
+        self.assertEqual(self.client.post(self.course_url, approval).status_code, 403)
+        self.client.force_login(self.teacher)
+        self.assertContains(self.client.get(self.course_url + "?tab=members"), "未选课学生")
+        self.assertContains(self.client.post(self.course_url, approval, follow=True), "已通过加入申请")
+        self.assertTrue(AssignmentRecipient.objects.filter(assignment=assignment, student=self.outsider).exists())
+        self.client.force_login(self.outsider)
+        self.assertEqual(self.client.get(self.course_url).status_code, 200)
+
+    def test_teacher_can_reject_request(self):
+        self.client.force_login(self.outsider)
+        self.client.post(self.url, {"course_id": self.course.pk})
+        application = CourseJoinRequest.objects.get(course=self.course, student=self.outsider)
+        self.client.force_login(self.teacher)
+        self.client.post(self.course_url, {"application_id": application.pk, "decision": "reject"})
+        self.client.force_login(self.outsider)
+        self.assertContains(self.client.get(self.url), "未通过")
+        self.assertEqual(self.client.get(self.course_url).status_code, 404)

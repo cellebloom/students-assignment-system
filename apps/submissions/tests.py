@@ -8,8 +8,9 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.accounts.models import UserProfile
-from apps.assignments.models import Assignment, AssignmentRecipient
+from apps.assignments.models import Assignment, AssignmentRecipient, RecipientStatus
 from apps.courses.models import Course, CourseMember
+from apps.courses.semesters import current_semester
 
 from .services import submit_version
 
@@ -50,6 +51,25 @@ class TeacherSubmissionReviewTests(TestCase):
             assignment=self.assignment,
             uploaded_file=SimpleUploadedFile(filename, content, content_type="text/plain"),
         )
+
+    def test_upload_fills_missing_recipient_and_counts_match_dashboard(self):
+        UserProfile.objects.create(user=self.teacher, role="teacher")
+        self.course.semester = current_semester()
+        self.course.save(update_fields=["semester"])
+        AssignmentRecipient.objects.filter(assignment=self.assignment).delete()
+        self.upload(self.student, "补交记录.txt", b"work from a late enrollment")
+        self.assertEqual(
+            AssignmentRecipient.objects.get(assignment=self.assignment, student=self.student).status,
+            RecipientStatus.REQUIRED,
+        )
+        self.client.force_login(self.teacher)
+        stats = self.client.get(f"/api/v1/assignments/{self.assignment.pk}/submission-stats/").json()["data"]
+        self.assertEqual(stats["recipient_count"], 1)
+        self.assertEqual(stats["required_submitted_count"], 1)
+        self.assertEqual(stats["submission_rate"], 1.0)
+        home = self.client.get("/home/")
+        entry = home.context["teacher_course_summaries"][0]["assignments"][0]
+        self.assertEqual((entry["required_count"], entry["received_count"], entry["completion_rate"]), (1, 1, 100))
 
     def test_teacher_lists_latest_work_with_student_identity(self):
         self.client.force_login(self.teacher)
@@ -136,12 +156,12 @@ class TeacherSubmissionReviewTests(TestCase):
 
     def test_page_offers_teacher_review_and_student_upload_label(self):
         self.client.force_login(self.teacher)
-        response = self.client.get(f"/assignments/{self.assignment.pk}/")
+        response = self.client.get(f"/assignments/{self.assignment.pk}/?tab=submissions")
         self.assertContains(response, "学生提交的作业")
         self.assertContains(response, 'id="submission-rows"')
         self.assertNotContains(response, 'id="upload-form"')
         self.client.force_login(self.student)
-        response = self.client.get(f"/assignments/{self.assignment.pk}/")
+        response = self.client.get(f"/assignments/{self.assignment.pk}/?tab=submit")
         self.assertContains(response, "上传作业")
         self.assertNotContains(response, "上传新版本")
         self.assertNotContains(response, 'id="submission-rows"')

@@ -1,0 +1,14 @@
+<nav class="nav nav-tabs assignment-tabs mb-3" aria-label="作业功能">
+  <a class="nav-link{% if active_tab == 'view' %} active{% endif %}" {% if active_tab == 'view' %}aria-current="page"{% endif %} href="{% url 'assignment-detail' assignment.pk %}">查看</a>
+  {% if is_teacher %}
+  <a class="nav-link{% if active_tab == 'submissions' %} active{% endif %}" {% if active_tab == 'submissions' %}aria-current="page"{% endif %} href="{% url 'assignment-detail' assignment.pk %}?tab=submissions">提交名单</a>
+  <a class="nav-link{% if active_tab == 'statistics' %} active{% endif %}" {% if active_tab == 'statistics' %}aria-current="page"{% endif %} href="{% url 'assignment-detail' assignment.pk %}?tab=statistics">提交统计</a>
+  <a class="nav-link{% if active_tab == 'plagiarism' %} active{% endif %}" {% if active_tab == 'plagiarism' %}aria-current="page"{% endif %} href="{% url 'plagiarism-page' assignment.pk %}">查重</a>
+  <a class="nav-link{% if active_tab == 'web' %} active{% endif %}" {% if active_tab == 'web' %}aria-current="page"{% endif %} href="{% url 'web-compare-page' assignment.pk %}">网上比对</a>
+  <a class="nav-link{% if active_tab == 'appeals' %} active{% endif %}" {% if active_tab == 'appeals' %}aria-current="page"{% endif %} href="{% url 'assignment-detail' assignment.pk %}?tab=appeals">申诉处理</a>
+  {% else %}
+  <a class="nav-link{% if active_tab == 'submit' %} active{% endif %}" {% if active_tab == 'submit' %}aria-current="page"{% endif %} href="{% url 'assignment-detail' assignment.pk %}?tab=submit">提交</a>
+  <a class="nav-link{% if active_tab == 'results' %} active{% endif %}" {% if active_tab == 'results' %}aria-current="page"{% endif %} href="{% url 'assignment-detail' assignment.pk %}?tab=results">结果</a>
+  <a class="nav-link{% if active_tab == 'history' %} active{% endif %}" {% if active_tab == 'history' %}aria-current="page"{% endif %} href="{% url 'assignment-detail' assignment.pk %}?tab=history">提交历史</a>
+  {% endif %}
+</nav>

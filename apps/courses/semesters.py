@@ -1,10 +1,4 @@
-"""学期取值：``2026秋`` 这类固定写法，供接口校验与页面下拉共用。
-
-为什么不写成 model 的 ``choices``：学期会逐年滚动，一旦写进字段选项，每年
-都要生成一条只有 choices 变化的迁移，``makemigrations --check`` 会因此变红；
-同时历史数据（早期手工录入的学期）也会失去可读性。因此这里只做「一个来源、
-两处使用」：接口层校验 + 模板下拉，数据库仍存字符串。
-"""
+"""Semester format, chronological order, and initial values for the picker."""
 from __future__ import annotations
 
 import re
@@ -13,6 +7,13 @@ from django.utils import timezone
 
 SPRING = "春"
 AUTUMN = "秋"
+MIN_SEMESTER_YEAR = 1000
+MAX_SEMESTER_YEAR = 9999
+
+
+def is_valid_semester(value: str) -> bool:
+    match = re.fullmatch(r"([0-9]{4})([春秋])", value)
+    return bool(match and MIN_SEMESTER_YEAR <= int(match[1]) <= MAX_SEMESTER_YEAR)
 
 
 def semester_options(anchor_year: int | None = None, back: int = 1, forward: int = 2) -> list[str]:

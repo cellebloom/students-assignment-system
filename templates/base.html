@@ -6,7 +6,7 @@
   <meta name="csrf-token" content="{{ csrf_token }}">
   <title>{% block title %}作业提交与查重系统{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=title-links-3">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=submission-receipt-2">
 </head>
 <body class="{% if not user.is_authenticated %}login-page{% endif %}">
 <header class="site-header">
@@ -20,11 +20,10 @@
       {% if is_admin %}<a href="{% url 'admin-accounts' %}" class="{% if request.resolver_match.url_name == 'admin-accounts' %}active{% endif %}"><span>⚙</span> 账号管理</a><a href="{% url 'audit-logs' %}" class="{% if request.resolver_match.url_name == 'audit-logs' %}active{% endif %}"><span>▤</span> 操作日志</a>{% endif %}
     </div>
     <div class="nav-account"><span class="avatar">{{ user.profile.display_name|default:user.username|slice:":1" }}</span><a class="account-name text-body" href="{% url 'profile' %}">{{ user.profile.display_name|default:user.username }}<small>个人中心</small></a><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="logout-button" type="submit">退出</button></form></div>
-    {% else %}<span class="nav-tagline">让每一次学习，都有清晰回应</span>{% endif %}
+    {% endif %}
   </nav>
 </header>
 <main class="shell app-main{% block main_class %}{% endblock %}">
-  <div id="global-alert" class="alert d-none" role="alert"></div>
   {% block content %}{% endblock %}
 </main>
 <footer class="app-footer shell"><span>作业管理系统</span><span>北京时间 UTC+8</span></footer>

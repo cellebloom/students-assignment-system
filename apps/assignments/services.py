@@ -1,4 +1,4 @@
-"""Assignment services: draft, publish and the recipient snapshot (FR04, AI-08)."""
+"""Assignment services: drafts, publication and the initial recipient roster."""
 from __future__ import annotations
 
 from django.db import transaction
@@ -116,15 +116,17 @@ def create_assignment(*, actor, course: Course, payload: dict) -> Assignment:
 
 def update_assignment(*, actor, assignment: Assignment, payload: dict) -> Assignment:
     ensure_course_teacher(actor, assignment.course)
-    if assignment.status == AssignmentStatus.ARCHIVED:
-        raise BusinessError("已归档作业不可修改", ErrorCode.INVALID_ASSIGNMENT_STATE)
-
-    upload = payload.get("attachment")
-    if upload is not None:
-        validate_attachment(upload)
     old_attachment = assignment.attachment.name
     try:
-        return _update_assignment(actor=actor, assignment=assignment, payload=payload)
+        with transaction.atomic():
+            assignment = Assignment.objects.select_for_update().get(pk=assignment.pk)
+            old_attachment = assignment.attachment.name
+            if assignment.status != AssignmentStatus.DRAFT:
+                raise BusinessError("只有草稿状态的作业可以修改", ErrorCode.INVALID_ASSIGNMENT_STATE)
+            upload = payload.get("attachment")
+            if upload is not None:
+                validate_attachment(upload)
+            return _update_assignment(actor=actor, assignment=assignment, payload=payload)
     except Exception:
         if assignment.attachment.name and assignment.attachment.name != old_attachment:
             delete_attachment(assignment.attachment.storage, assignment.attachment.name)
@@ -180,10 +182,12 @@ def _update_assignment(*, actor, assignment: Assignment, payload: dict) -> Assig
 
 
 def publish_assignment(*, actor, assignment: Assignment, exact_match_treatment: str | None = None) -> dict:
-    """Publish a draft and freeze the recipient snapshot (05 §4.2, AI-08)."""
+    """Publish a draft and record the initial recipient roster (05 §4.2, AI-08)."""
     ensure_course_teacher(actor, assignment.course)
 
     with transaction.atomic():
+        # Course enrollment uses the same lock so it cannot miss a concurrent publication.
+        Course.objects.select_for_update().get(pk=assignment.course_id)
         assignment = Assignment.objects.select_for_update().get(pk=assignment.pk)
         if assignment.status != AssignmentStatus.DRAFT:
             raise BusinessError(
@@ -218,8 +222,11 @@ def publish_assignment(*, actor, assignment: Assignment, exact_match_treatment: 
     }
 
 
+@transaction.atomic
 def close_assignment(*, actor, assignment: Assignment) -> Assignment:
     ensure_course_teacher(actor, assignment.course)
+    Course.objects.select_for_update().get(pk=assignment.course_id)
+    assignment = Assignment.objects.select_for_update().get(pk=assignment.pk)
     if assignment.status != AssignmentStatus.PUBLISHED:
         raise ConflictError("只有已发布作业可以关闭", ErrorCode.INVALID_ASSIGNMENT_STATE)
     assignment.status = AssignmentStatus.CLOSED

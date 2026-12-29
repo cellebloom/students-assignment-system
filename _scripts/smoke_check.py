@@ -128,7 +128,7 @@ status, body = api(teacher, "get", "/api/v1/courses/%d/members/" % course_id)
 check("FR03 teacher lists members", status == 200 and body["data"]["total"] == 2, (status, body))
 
 status, body = api(student, "get", "/api/v1/courses/%d/members/" % course_id)
-check("FR03 student (member) can read member list", status == 200, (status, body))
+check("FR03 student cannot read member list", status == 403, (status, body))
 
 outsider = User.objects.create_user(username="outsider01", password="Outsider#2026")
 ensure_profile(outsider, role=UserRole.STUDENT, display_name="旁观者")

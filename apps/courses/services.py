@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
 
 from apps.accounts.models import UserRole
 from apps.accounts.services import get_display_name, get_role
 from apps.audit.services import log_operation
 from config.api import BusinessError, ConflictError, ErrorCode, NotFoundError, PermissionError
 
-from .models import Course, CourseMember, MemberRole, MemberStatus
+from .models import Course, CourseJoinRequest, CourseMember, CourseStatus, JoinPolicy, MemberRole, MemberStatus
+from .semesters import semester_order
 
 
 def list_courses_for(user):
@@ -22,6 +25,26 @@ def list_courses_for(user):
         "course_id", flat=True
     )
     return Course.objects.filter(pk__in=member_course_ids)
+
+
+def preferred_course_offerings(courses, current_semester):
+    """Show one entry per course, with this term ahead of other offerings."""
+    current = semester_order(current_semester)
+
+    def priority(course):
+        term = semester_order(course.semester)
+        if term is None:
+            return (0, 0)
+        if term == current:
+            return (3, term)
+        if term < current:
+            return (2, term)
+        return (1, -term)
+
+    selected = {}
+    for course in sorted(courses, key=priority, reverse=True):
+        selected.setdefault((course.teacher_id, course.code), course)
+    return list(selected.values())
 
 
 def get_course_or_404(course_id: int) -> Course:
@@ -57,7 +80,7 @@ def ensure_course_teacher(user, course: Course) -> None:
         raise PermissionError("仅课程教师可以执行该操作")
 
 
-def create_course(*, actor, code: str, name: str, semester: str) -> Course:
+def create_course(*, actor, code: str, name: str, semester: str, join_policy: str = JoinPolicy.APPROVAL) -> Course:
     """Create a course owned by `actor` (FR03 step 1: 创建者自动成为课程教师).
 
     Only teachers create courses; admins manage accounts instead of teaching
@@ -72,7 +95,7 @@ def create_course(*, actor, code: str, name: str, semester: str) -> Course:
     if Course.objects.filter(code=code, semester=semester).exists():
         raise BusinessError("该学期已存在相同课程代码", ErrorCode.VALIDATION_ERROR, fields={"code": ["同一学期内课程代码必须唯一"]})
     with transaction.atomic():
-        course = Course.objects.create(code=code, name=name, semester=semester, teacher=actor)
+        course = Course.objects.create(code=code, name=name, semester=semester, teacher=actor, join_policy=join_policy)
         log_operation(actor, action="course.create", target_type="course", target_id=course.pk, detail={"code": code})
     return course
 
@@ -81,6 +104,7 @@ def list_members(course: Course):
     return CourseMember.objects.filter(course=course).select_related("user", "user__profile").order_by("id")
 
 
+@transaction.atomic
 def add_member(*, actor, course: Course, user, member_role: str) -> CourseMember:
     ensure_course_teacher(actor, course)
     if member_role not in MemberRole.values:
@@ -88,29 +112,94 @@ def add_member(*, actor, course: Course, user, member_role: str) -> CourseMember
     if get_role(user) == UserRole.TEACHER:
         raise BusinessError("课程教师不需要加入成员名单", ErrorCode.INVALID_ROLE)
 
-    existing = CourseMember.objects.filter(course=course, user=user).first()
-    if existing is not None:
-        if existing.status == MemberStatus.ACTIVE:
-            raise ConflictError("该用户已经是课程成员", ErrorCode.DUPLICATE_MEMBER)
-        existing.status = MemberStatus.ACTIVE
-        existing.member_role = member_role
-        existing.save(update_fields=["status", "member_role"])
-        log_operation(
-            actor, action="member.restore", target_type="course_member", target_id=existing.pk, detail={"role": member_role}
-        )
-        return existing
-
-    with transaction.atomic():
-        member = CourseMember.objects.create(course=course, user=user, member_role=member_role)
-        log_operation(
-            actor, action="member.add", target_type="course_member", target_id=member.pk, detail={"role": member_role}
-        )
+    Course.objects.select_for_update().get(pk=course.pk)
+    member = _activate_member(actor, course, user, member_role)
+    CourseJoinRequest.objects.filter(course=course, student=user, status=CourseJoinRequest.Status.PENDING).update(
+        status=CourseJoinRequest.Status.APPROVED,
+    )
     return member
 
 
+def _activate_member(actor, course, user, member_role):
+    member = CourseMember.objects.filter(course=course, user=user).first()
+    if member is None:
+        member = CourseMember.objects.create(course=course, user=user, member_role=member_role)
+        action = "member.add"
+    else:
+        if member.status == MemberStatus.ACTIVE:
+            raise ConflictError("该用户已经是课程成员", ErrorCode.DUPLICATE_MEMBER)
+        member.status = MemberStatus.ACTIVE
+        member.member_role = member_role
+        member.save(update_fields=["status", "member_role"])
+        action = "member.restore"
+    if member_role == MemberRole.STUDENT:
+        _add_open_assignment_recipients(course, user.pk)
+    log_operation(actor, action=action, target_type="course_member", target_id=member.pk, detail={"role": member_role})
+    return member
+
+
+def _add_open_assignment_recipients(course, student_id):
+    from apps.assignments.models import Assignment, AssignmentRecipient, AssignmentStatus, LatePolicy
+
+    assignment_ids = Assignment.objects.filter(course=course, status=AssignmentStatus.PUBLISHED).filter(
+        Q(deadline__gte=timezone.now()) | Q(late_policy__in=[LatePolicy.ALLOW, LatePolicy.MARK_LATE]),
+    ).values_list("pk", flat=True)
+    AssignmentRecipient.objects.bulk_create(
+        [AssignmentRecipient(assignment_id=assignment_id, student_id=student_id) for assignment_id in assignment_ids],
+        ignore_conflicts=True,
+    )
+
+
+@transaction.atomic
+def request_to_join(*, actor, course_id):
+    if get_role(actor) != UserRole.STUDENT:
+        raise PermissionError("仅学生可以申请加入课程")
+    course = Course.objects.select_for_update().filter(pk=course_id, status=CourseStatus.ACTIVE).first()
+    if course is None:
+        raise NotFoundError("该课程当前无法加入")
+    membership = CourseMember.objects.filter(course=course, user=actor).first()
+    if membership and membership.status == MemberStatus.ACTIVE:
+        return "已加入课程"
+    if membership and membership.status == MemberStatus.REMOVED:
+        raise BusinessError("你已被移出该课程，请联系课程教师")
+    pending = CourseJoinRequest.objects.filter(course=course, student=actor).first()
+    if pending:
+        return pending.get_status_display()
+    if course.join_policy == JoinPolicy.DIRECT:
+        _activate_member(actor, course, actor, MemberRole.STUDENT)
+        return "已加入课程"
+    application = CourseJoinRequest.objects.create(course=course, student=actor)
+    log_operation(actor, action="course.join_request", target_type="course_join_request", target_id=application.pk)
+    return "已提交加入申请"
+
+
+@transaction.atomic
+def review_join_request(*, actor, course_id, application_id, approve):
+    course = Course.objects.select_for_update().filter(pk=course_id, teacher=actor).first()
+    if course is None or get_role(actor) != UserRole.TEACHER:
+        raise PermissionError("仅课程教师可以审批加入申请")
+    application = course.join_requests.select_related("student").filter(pk=application_id).first()
+    if application is None:
+        raise NotFoundError("加入申请不存在")
+    if application.status != CourseJoinRequest.Status.PENDING:
+        raise ConflictError("该申请已处理")
+    if approve:
+        if course.status != CourseStatus.ACTIVE:
+            raise BusinessError("已归档课程不能加入")
+        _activate_member(actor, course, application.student, MemberRole.STUDENT)
+    application.status = CourseJoinRequest.Status.APPROVED if approve else CourseJoinRequest.Status.REJECTED
+    application.save(update_fields=["status"])
+    log_operation(
+        actor, action="course.join_review", target_type="course_join_request", target_id=application.pk,
+        detail={"status": application.status},
+    )
+
+
+@transaction.atomic
 def remove_member(*, actor, course: Course, user_id: int) -> CourseMember:
     """Soft removal: history stays intact (04 §5, API §2)."""
     ensure_course_teacher(actor, course)
+    Course.objects.select_for_update().get(pk=course.pk)
     try:
         member = CourseMember.objects.get(course=course, user_id=user_id)
     except CourseMember.DoesNotExist as exc:

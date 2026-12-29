@@ -249,8 +249,8 @@ class AssignmentDetailPageActionsTests(TestCase):
         AssignmentRecipient.objects.create(assignment=assignment, student=self.student)
         return assignment
 
-    def page(self, assignment):
-        return self.client.get(f"/assignments/{assignment.pk}/")
+    def page(self, assignment, tab="view"):
+        return self.client.get(f"/assignments/{assignment.pk}/", {"tab": tab})
 
     def test_teacher_sees_edit_button_only_for_draft(self):
         draft = self.create()
@@ -295,6 +295,19 @@ class AssignmentDetailPageActionsTests(TestCase):
         self.assertFalse(draft.allow_resubmit)
         self.assertEqual(draft.status, AssignmentStatus.DRAFT)
 
+    def test_patch_rejects_non_draft_assignments(self):
+        self.client.force_login(self.teacher)
+        for status in (AssignmentStatus.PUBLISHED, AssignmentStatus.CLOSED, AssignmentStatus.ARCHIVED):
+            with self.subTest(status=status):
+                assignment = self.create(status=status)
+                original_title = assignment.title
+                response = self.client.patch(
+                    f"/api/v1/assignments/{assignment.pk}/", {"title": "修改后的作业"}, format="json",
+                )
+                self.assertEqual(response.status_code, 400, response.content)
+                assignment.refresh_from_db()
+                self.assertEqual(assignment.title, original_title)
+
     def test_close_published_assignment_api(self):
         published = self.create(status=AssignmentStatus.PUBLISHED)
         self.client.force_login(self.teacher)
@@ -312,7 +325,7 @@ class AssignmentDetailPageActionsTests(TestCase):
     def test_student_upload_enabled_before_deadline_and_shows_types(self):
         published = self.create(status=AssignmentStatus.PUBLISHED, deadline_days=2)
         self.client.force_login(self.student)
-        page = self.page(published)
+        page = self.page(published, "submit")
         self.assertContains(page, 'id="upload-form"')
         self.assertContains(page, 'accept=".txt,.pdf"')
         self.assertNotContains(page, 'id="upload-blocked-reason"')
@@ -321,24 +334,24 @@ class AssignmentDetailPageActionsTests(TestCase):
     def test_student_upload_disabled_after_deadline_with_reject_policy(self):
         published = self.create(status=AssignmentStatus.PUBLISHED, deadline_days=-1, late_policy=LatePolicy.REJECT)
         self.client.force_login(self.student)
-        page = self.page(published)
+        page = self.page(published, "submit")
         self.assertContains(page, 'id="upload-blocked-reason"')
-        self.assertContains(page, "作业已截止，当前规则不允许补交")
-        self.assertContains(page, 'id="btn-upload" disabled')
+        self.assertContains(page, "作业已截止，不能提交。")
+        self.assertNotContains(page, 'id="upload-form"')
 
     def test_student_upload_enabled_after_deadline_with_mark_late(self):
         published = self.create(status=AssignmentStatus.PUBLISHED, deadline_days=-1, late_policy=LatePolicy.MARK_LATE)
         self.client.force_login(self.student)
-        page = self.page(published)
+        page = self.page(published, "submit")
         self.assertNotContains(page, 'id="upload-blocked-reason"')
         self.assertIn('type="submit" id="btn-upload">', page.content.decode("utf-8"))
 
     def test_student_upload_disabled_when_closed(self):
         closed = self.create(status=AssignmentStatus.CLOSED)
         self.client.force_login(self.student)
-        page = self.page(closed)
+        page = self.page(closed, "submit")
         self.assertContains(page, "作业已关闭，不再接收提交")
-        self.assertContains(page, 'id="btn-upload" disabled')
+        self.assertNotContains(page, 'id="upload-form"')
 
     def test_student_upload_disabled_when_resubmit_not_allowed_and_already_submitted(self):
         published = self.create(status=AssignmentStatus.PUBLISHED, allow_resubmit=False)
@@ -346,9 +359,16 @@ class AssignmentDetailPageActionsTests(TestCase):
         SubmissionVersion.objects.create(submission=submission, version_no=1, original_name="a.txt", file_path="a.txt",
                                          file_size=1, sha256="a" * 64, submitted_at=timezone.now())
         self.client.force_login(self.student)
-        page = self.page(published)
+        page = self.page(published, "submit")
         self.assertContains(page, "该作业不允许重交")
-        self.assertContains(page, 'id="btn-upload" disabled')
+        self.assertContains(page, "已提交")
+        self.assertContains(page, "a.txt")
+        self.assertNotContains(page, 'id="upload-form"')
+        published.allow_resubmit = True
+        published.save(update_fields=["allow_resubmit"])
+        page = self.page(published, "submit")
+        self.assertContains(page, "a.txt")
+        self.assertContains(page, 'id="upload-form"')
 
     def test_teacher_page_shows_no_upload_form(self):
         published = self.create(status=AssignmentStatus.PUBLISHED)

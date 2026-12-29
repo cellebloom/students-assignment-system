@@ -12,6 +12,11 @@ class CourseStatus(models.TextChoices):
     ARCHIVED = "archived", "已归档"
 
 
+class JoinPolicy(models.TextChoices):
+    APPROVAL = "approval", "教师审批"
+    DIRECT = "direct", "直接加入"
+
+
 class MemberRole(models.TextChoices):
     STUDENT = "student", "学生"
     ASSISTANT = "assistant", "助教"
@@ -38,6 +43,7 @@ class Course(models.Model):
     status = models.CharField(
         "状态", max_length=20, choices=CourseStatus.choices, default=CourseStatus.ACTIVE, db_index=True
     )
+    join_policy = models.CharField("学生加入方式", max_length=12, choices=JoinPolicy.choices, default=JoinPolicy.APPROVAL)
     created_at = models.DateTimeField("创建时间", auto_now_add=True)
 
     class Meta:
@@ -84,3 +90,22 @@ class CourseMember(models.Model):
 
     def __str__(self) -> str:
         return f"{self.course_id}:{self.user_id}"
+
+
+
+class CourseJoinRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "待教师审批"
+        APPROVED = "approved", "已通过"
+        REJECTED = "rejected", "未通过"
+
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="join_requests", verbose_name="课程")
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, verbose_name="学生")
+    status = models.CharField("申请状态", max_length=12, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField("申请时间", auto_now_add=True)
+
+    class Meta:
+        db_table = "course_join_request"
+        verbose_name = "加入课程申请"
+        verbose_name_plural = "加入课程申请"
+        constraints = [models.UniqueConstraint(fields=["course", "student"], name="uk_course_join_request")]

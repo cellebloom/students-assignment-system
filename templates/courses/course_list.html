@@ -8,6 +8,8 @@
     <span class="course-count">共 {{ courses|length }} 门课程</span>
     {% if can_create_course %}
     <button class="btn btn-primary" id="btn-new-course" type="button">新建课程</button>
+    {% elif can_join_course %}
+    <a class="btn btn-primary" href="{% url 'course-join' %}">加入课程</a>
     {% endif %}
   </div>
 </div>
@@ -34,12 +36,37 @@
           <input class="form-control" id="new-course-name" maxlength="120" required placeholder="例如 数据库原理">
         </div>
         <div class="mb-2">
-          <label class="form-label" for="new-course-semester">学期</label>
-          <select class="form-select" id="new-course-semester" required>
-            {% for semester in semester_options %}
-            <option value="{{ semester }}"{% if semester == default_semester %} selected{% endif %}>{{ semester }}</option>
-            {% endfor %}
+          <label class="form-label" for="new-course-join-policy">学生加入方式</label>
+          <select class="form-select" id="new-course-join-policy">
+            <option value="approval">教师审批</option>
+            <option value="direct">直接加入</option>
           </select>
+        </div>
+        <div class="mb-2">
+          <fieldset>
+            <legend class="form-label">学期</legend>
+            <div class="semester-picker" id="new-course-semester">
+              <div>
+                <span class="semester-picker-label" id="semester-year-label">年份</span>
+                <div class="semester-wheel-frame">
+                  <div class="semester-wheel" id="semester-year" role="listbox" tabindex="0" aria-labelledby="semester-year-label" data-min-year="{{ min_semester_year }}" data-max-year="{{ max_semester_year }}">
+                    {% for year in semester_years %}
+                    <div class="semester-wheel-option" role="option" id="semester-year-{{ year }}" data-value="{{ year }}" aria-selected="{% if year == default_year %}true{% else %}false{% endif %}">{{ year }} 年</div>
+                    {% endfor %}
+                  </div>
+                </div>
+              </div>
+              <div>
+                <span class="semester-picker-label" id="semester-season-label">季节</span>
+                <div class="semester-wheel-frame">
+                  <div class="semester-wheel" id="semester-season" role="listbox" tabindex="0" aria-labelledby="semester-season-label">
+                    <div class="semester-wheel-option" role="option" id="semester-season-spring" data-value="春" aria-selected="{% if default_season == '春' %}true{% else %}false{% endif %}">春季</div>
+                    <div class="semester-wheel-option" role="option" id="semester-season-autumn" data-value="秋" aria-selected="{% if default_season == '秋' %}true{% else %}false{% endif %}">秋季</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </fieldset>
           <div class="form-text">创建后不可修改。</div>
         </div>
       </div>
@@ -53,5 +80,5 @@
 {% endif %}
 {% endblock %}
 {% block scripts %}
-{% if can_create_course %}<script src="{% static 'js/course_list.js' %}?v=course-code-1"></script>{% endif %}
+{% if can_create_course %}<script src="{% static 'js/course_list.js' %}?v=course-join-policy-1"></script>{% endif %}
 {% endblock %}

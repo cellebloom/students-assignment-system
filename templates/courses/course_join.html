@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}加入课程{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <h1>加入课程</h1>
+  <a class="btn btn-outline-primary" href="{% url 'course-list' %}">我的课程</a>
+</div>
+{% include "courses/join_messages.html" %}
+<div class="card mb-3"><div class="card-body">
+  <form method="get" class="row g-2 align-items-end">
+    <div class="col-sm">
+      <label class="form-label" for="join-search">课程号或课程名称</label>
+      <input id="join-search" class="form-control" type="search" name="q" maxlength="120" value="{{ search_query }}">
+    </div>
+    <div class="col-sm-auto">
+      <label class="form-label" for="join-semester">学期</label>
+      <select class="form-select" id="join-semester" name="semester">
+        {% for term in semesters %}<option value="{{ term }}"{% if term == selected_semester %} selected{% endif %}>{{ term }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-sm-auto"><button class="btn btn-primary" type="submit">搜索</button></div>
+  </form>
+</div></div>
+<div class="card"><div class="table-responsive">
+  <table class="table align-middle mb-0">
+    <thead><tr><th>课程</th><th>学期</th><th>教师</th><th>加入方式</th><th>操作</th></tr></thead>
+    <tbody>
+    {% for course in course_page %}
+      <tr>
+        <td><strong>{{ course.name }}</strong><br><span class="text-muted">{{ course.code }}</span></td>
+        <td>{{ course.semester }}</td><td>{{ course.teacher_name }}</td><td>{{ course.get_join_policy_display }}</td>
+        <td>
+          {% if course.membership == 'active' %}<a href="{% url 'course-detail' course.pk %}">进入课程</a>
+          {% elif course.membership == 'removed' %}<span class="text-muted">已移出，请联系教师</span>
+          {% elif course.application %}<span class="text-muted">{{ course.application.get_status_display }}</span>
+          {% else %}
+          <form method="post">{% csrf_token %}
+            <input type="hidden" name="course_id" value="{{ course.pk }}">
+            <button type="submit" class="btn btn-sm btn-outline-primary">{% if course.join_policy == 'direct' %}加入课程{% else %}申请加入{% endif %}</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% empty %}<tr><td colspan="5" class="text-muted">未找到课程</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div></div>
+{% if course_page.has_other_pages %}
+<nav class="d-flex align-items-center gap-3 mt-3" aria-label="课程搜索分页">
+  {% if course_page.has_previous %}<a href="?semester={{ selected_semester|urlencode }}&amp;q={{ search_query|urlencode }}&amp;page={{ course_page.previous_page_number }}">上一页</a>{% endif %}
+  <span>{{ course_page.number }} / {{ course_page.paginator.num_pages }}</span>
+  {% if course_page.has_next %}<a href="?semester={{ selected_semester|urlencode }}&amp;q={{ search_query|urlencode }}&amp;page={{ course_page.next_page_number }}">下一页</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

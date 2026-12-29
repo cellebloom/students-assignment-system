@@ -1,69 +1,112 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}{{ assignment.title }}{% endblock %}
+{% block main_class %} assignment-workspace{% endblock %}
 {% block content %}
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb">
     <li class="breadcrumb-item"><a href="{% url 'course-list' %}">我的课程</a></li>
     <li class="breadcrumb-item"><a href="{% url 'course-detail' course.id %}">{{ course.name }}</a></li>
-    <li class="breadcrumb-item active">{{ assignment.title }}</li>
   </ol>
 </nav>
 
-<div class="card mb-3">
-  <div class="card-body">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-      <h4 class="card-title">{{ assignment.title }}</h4>
-      <div class="d-flex flex-wrap gap-2">
-        {% if is_teacher %}
-        {% if assignment.status == 'draft' %}<button type="button" class="btn btn-outline-primary" id="btn-edit-assignment">编辑作业</button>{% endif %}
-        {% if assignment.status == 'published' %}<button type="button" class="btn btn-outline-danger" id="btn-close-assignment">关闭作业</button>{% endif %}
-        <a class="btn btn-primary" href="{% url 'plagiarism-page' assignment.pk %}">进入查重</a>
-        {% endif %}
-      </div>
-    </div>
-    <p class="text-muted mb-2">
-      截止（北京时间）：{{ assignment.deadline|date:"Y-m-d H:i" }} ·
-      状态：{{ assignment.get_status_display }} ·
-      迟交规则：{{ assignment.get_late_policy_display }} ·
-      上限：{{ assignment.max_file_size_mb }}MB ·
-      允许：{{ assignment.allowed_extensions|join:", " }}
-    </p>
-    <p class="mb-0">{{ assignment.description|linebreaksbr }}</p>
-    {% if assignment.attachment %}
-    <div class="mt-3">
-      <strong>作业附件：</strong>
-      <a href="{% url 'api-assignment-attachment-download' assignment.pk %}">{{ assignment.attachment_name }}</a>
-      <span class="text-muted">（{{ assignment.attachment_size|filesizeformat }}）</span>
+<header class="card assignment-header">
+  <div class="assignment-heading">
+    <h1 class="assignment-title mb-0">{{ assignment.title }}</h1>
+    {% if is_teacher and active_tab == 'view' %}
+    <div class="assignment-heading-actions">
+        {% if assignment.status == 'draft' %}<button type="button" class="btn btn-sm btn-outline-primary" id="btn-edit-assignment">编辑作业</button>{% endif %}
+        {% if assignment.status == 'published' %}<button type="button" class="btn btn-sm btn-outline-danger" id="btn-close-assignment">关闭作业</button>{% endif %}
     </div>
     {% endif %}
   </div>
+  {% include "assignments/assignment_tabs.html" %}
+</header>
+
+<div id="page-alert" class="alert d-none" role="alert"></div>
+
+{% if active_tab == 'view' %}
+<div class="card assignment-overview">
+  <section class="assignment-facts" aria-labelledby="assignment-facts-title">
+    <h2 id="assignment-facts-title">作业信息</h2>
+    <dl class="assignment-meta">
+      <div class="assignment-grade"><dt>{% if is_teacher %}满分{% else %}成绩{% endif %}</dt><dd>{% if is_teacher %}100{% elif published_grade %}{{ published_grade.score }} / 100{% else %}未发布{% endif %}</dd></div>
+      <div><dt>开启时间</dt><dd>{% if opened_at %}{{ opened_at|date:"Y-m-d H:i" }}{% elif assignment.status == 'draft' %}未开启{% else %}未记录{% endif %}</dd></div>
+      <div><dt>允许迟交</dt><dd>{% if assignment.late_policy == 'reject' %}否{% else %}是{% if is_teacher and assignment.late_policy == 'mark_late' %}（标记迟交）{% endif %}{% endif %}</dd></div>
+      <div><dt>关闭时间</dt><dd>{{ assignment.deadline|date:"Y-m-d H:i" }}</dd></div>
+      <div><dt>状态</dt><dd>{{ assignment.get_status_display }}</dd></div>
+    </dl>
+  </section>
+
+  <div class="assignment-content">
+    {% include "assignments/requirements.html" %}
+    {% if not assignment.description and not assignment.attachment %}<p class="text-muted mb-0">暂无题目或附件</p>{% endif %}
+  </div>
 </div>
-
-<div id="page-alert" class="alert d-none"></div>
-
-{% if is_teacher %}
+{% elif active_tab == 'submit' %}
+{% if assignment.description or assignment.attachment %}
+<div class="card assignment-content mb-3">{% include "assignments/requirements.html" %}</div>
+{% endif %}
+<div class="card mb-3">
+  <div class="card-header">我的提交</div>
+  <div class="card-body">
+    {% if latest_submission_version %}
+    <section class="submission-receipt mb-3" aria-label="最新提交">
+      <div class="submission-receipt-file">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+          <span class="status-pill green">已提交</span>
+          {% if resubmit_due_at %}<span class="status-pill red">需要重新提交</span>{% endif %}
+        </div>
+        <strong>{{ latest_submission_version.original_name }}</strong>
+        <div class="text-muted">v{{ latest_submission_version.version_no }} · {{ latest_submission_version.submitted_at|date:"Y-m-d H:i" }}</div>
+        {% if resubmit_due_at %}<div>重交截止 {{ resubmit_due_at|date:"Y-m-d H:i" }}</div>{% endif %}
+      </div>
+      <a class="btn btn-sm btn-outline-primary" href="{% url 'api-version-download' latest_submission_version.pk %}">下载作业</a>
+    </section>
+    {% else %}
+    <p class="text-muted mb-3">尚未提交</p>
+    {% endif %}
+    {% if can_submit %}
+    <form id="upload-form" class="row g-2 align-items-end">
+      <div class="col-auto">
+        <label class="form-label" for="upload-file">选择文件</label>
+        <input class="form-control" id="upload-file" type="file" accept="{{ accept_extensions }}" required>
+      </div>
+      <div class="col-auto">
+        <button class="btn btn-primary" type="submit" id="btn-upload">上传作业</button>
+      </div>
+    </form>
+    <div class="form-text mt-2">允许的文件类型：{{ assignment.extensions|join:"、" }}；单文件不超过 {{ assignment.max_file_size_mb }}MB。</div>
+    {% else %}
+    <div class="alert alert-warning mb-0" id="upload-blocked-reason" role="status">{{ submit_block_reason }}</div>
+    {% endif %}
+  </div>
+</div>
+{% elif active_tab == 'results' %}
+{% if can_view_grades %}
+{% if my_reviews %}<div class="card mb-3"><div class="card-body"><h5>我的查重复核</h5>
+{% for decision in my_reviews %}<p>v{{ decision.version.version_no }} · <span class="badge {% if decision.status == 'confirmed' %}bg-danger{% else %}bg-secondary{% endif %}">{{ decision.get_status_display }}</span>{% if decision.status == 'confirmed' %} · {{ decision.get_treatment_display }}{% endif %}</p>{% endfor %}
+<a class="btn btn-outline-primary" href="{% url 'my-plagiarism-reviews' assignment.pk %}">查看处理结果与申诉</a></div></div>{% endif %}
+<div class="card mb-3"><div class="card-body">
+  <h5>我的成绩</h5>
+  {% for grade in published_grades %}
+  <p><strong>v{{ grade.version.version_no }} · {{ grade.score }} / 100</strong> · {{ grade.published_at|date:"Y-m-d H:i" }}</p>
+  <p>{{ grade.comment|default:"暂无评语"|linebreaksbr }}</p>
+  {% for appeal in grade.appeals.all %}
+  <div class="border rounded p-3 mb-2">
+    <strong>成绩申诉 · {% if appeal.resolved_at %}已处理{% else %}待处理{% endif %}</strong>
+    <p class="mb-1">{{ appeal.reason|linebreaksbr }}</p>
+    {% if appeal.resolved_at %}<p class="mb-0">教师回复：{{ appeal.reply|linebreaksbr }}</p>{% endif %}
+  </div>
+  {% endfor %}
+  {% empty %}<p class="text-muted">成绩尚未发布</p>{% endfor %}
+  {% if published_grades %}<a class="btn btn-outline-primary" href="{% url 'my-grade-page' assignment.pk %}">成绩申诉</a>{% endif %}
+</div></div>{% endif %}
+{% elif active_tab == 'submissions' %}
 {% if can_manage_grades %}
 <div class="card mb-3"><div class="card-body">
   <h5>批改进度</h5><p id="grading-progress" class="text-muted" aria-live="polite">加载中…</p>
   <button id="publish-all-grades" class="btn btn-success" disabled>统一发布成绩</button>
-</div></div>
-{% endif %}
-{% if pending_review_appeals %}
-<div class="card mb-3"><div class="card-body"><h5>待处理抄袭申诉</h5>
-{% for appeal in pending_review_appeals %}
-<div class="d-flex justify-content-between border-bottom py-2"><span>{{ appeal.decision.version.submission.student.username }} · v{{ appeal.decision.version.version_no }}</span>
-<a class="btn btn-outline-primary btn-sm" href="{% url 'plagiarism-review' appeal.decision.result_id %}">处理申诉</a></div>
-{% endfor %}</div></div>{% endif %}
-{% if pending_appeals %}
-<div class="card mb-3"><div class="card-body">
-  <h5>待处理成绩申诉</h5>
-  {% for appeal in pending_appeals %}
-  <div class="d-flex justify-content-between align-items-center border-bottom py-2">
-    <span>{{ appeal.grade.version.submission.student.profile.display_name|default:appeal.grade.version.submission.student.username }} · v{{ appeal.grade.version.version_no }} · {{ appeal.created_at|date:"Y-m-d H:i" }}</span>
-    <a class="btn btn-outline-primary btn-sm" href="{% url 'grade-page' appeal.grade.version.pk %}">处理申诉</a>
-  </div>
-  {% endfor %}
 </div></div>
 {% endif %}
 <div class="card mb-3">
@@ -85,41 +128,41 @@
     </div>
   </div>
 </div>
+{% include "assignments/version_table.html" %}
+{% elif active_tab == 'statistics' %}
 <div class="card mb-3">
-  <div class="card-header">提交统计</div>
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>提交统计</span>
+    <button type="button" id="refresh-stats" class="btn btn-sm btn-outline-secondary">刷新统计</button>
+  </div>
   <div class="card-body" id="stats-body"><span class="text-muted">加载中…</span></div>
 </div>
+{% elif active_tab == 'appeals' %}
+{% if not pending_appeals and not pending_review_appeals %}
+<div class="card"><div class="card-body text-muted">暂无待处理申诉</div></div>
 {% else %}
-<div class="card mb-3">
-  <div class="card-header">我的提交</div>
-  <div class="card-body">
-    <div id="my-submission" class="mb-3 text-muted">加载中…</div>
-    {% if submit_block_reason %}<div class="alert alert-warning" id="upload-blocked-reason">{{ submit_block_reason }}</div>{% endif %}
-    <form id="upload-form" class="row g-2 align-items-end">
-      <div class="col-auto">
-        <label class="form-label" for="upload-file">选择文件</label>
-        <input class="form-control" id="upload-file" type="file" accept="{{ accept_extensions }}" required{% if not can_submit %} disabled{% endif %}>
-      </div>
-      <div class="col-auto">
-        <button class="btn btn-primary" type="submit" id="btn-upload"{% if not can_submit %} disabled{% endif %}>上传作业</button>
-      </div>
-    </form>
-    <div class="form-text mt-2">允许的文件类型：{{ assignment.allowed_extensions|join:"、" }}；单文件不超过 {{ assignment.max_file_size_mb }}MB。</div>
-  </div>
-</div>
-{% if can_view_grades %}
-{% if my_reviews %}<div class="card mb-3"><div class="card-body"><h5>我的查重复核</h5>
-{% for decision in my_reviews %}<p>v{{ decision.version.version_no }} · <span class="badge {% if decision.status == 'confirmed' %}bg-danger{% else %}bg-secondary{% endif %}">{{ decision.get_status_display }}</span>{% if decision.status == 'confirmed' %} · {{ decision.get_treatment_display }}{% endif %}</p>{% endfor %}
-<a class="btn btn-outline-primary" href="{% url 'my-plagiarism-reviews' assignment.pk %}">查看处理结果与申诉</a></div></div>{% endif %}
+{% if pending_review_appeals %}
+<div class="card mb-3"><div class="card-body"><h5>待处理抄袭申诉</h5>
+{% for appeal in pending_review_appeals %}
+<div class="d-flex justify-content-between border-bottom py-2"><span>{{ appeal.decision.version.submission.student.profile.display_name|default:appeal.decision.version.submission.student.username }} · v{{ appeal.decision.version.version_no }} · {{ appeal.created_at|date:"Y-m-d H:i" }}</span>
+<a class="btn btn-outline-primary btn-sm" href="{% url 'plagiarism-review' appeal.decision.result_id %}">处理申诉</a></div>
+{% endfor %}</div></div>{% endif %}
+{% if pending_appeals %}
 <div class="card mb-3"><div class="card-body">
-  <h5>我的成绩</h5>
-  {% for grade in published_grades %}
-  <p><strong>v{{ grade.version.version_no }} · {{ grade.score }} / 100</strong> · {{ grade.published_at|date:"Y-m-d H:i" }}</p>
-  <p>{{ grade.comment|default:"暂无评语"|linebreaksbr }}</p>
-  {% empty %}<p class="text-muted">成绩尚未发布</p>{% endfor %}
-  <a class="btn btn-outline-primary" href="{% url 'my-grade-page' assignment.pk %}">查看成绩与申诉</a>
-</div></div>{% endif %}
+  <h5>待处理成绩申诉</h5>
+  {% for appeal in pending_appeals %}
+  <div class="d-flex justify-content-between align-items-center border-bottom py-2">
+    <span>{{ appeal.grade.version.submission.student.profile.display_name|default:appeal.grade.version.submission.student.username }} · v{{ appeal.grade.version.version_no }} · {{ appeal.created_at|date:"Y-m-d H:i" }}</span>
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'grade-page' appeal.grade.version.pk %}">处理申诉</a>
+  </div>
+  {% endfor %}
+</div></div>
 {% endif %}
+{% endif %}
+{% elif active_tab == 'history' %}
+{% include "assignments/version_table.html" %}
+{% endif %}
+{% if active_tab == 'view' %}
 {% if is_teacher and assignment.status == 'draft' %}
 <div class="modal fade" id="edit-assignment-modal" tabindex="-1" aria-labelledby="edit-assignment-title">
   <div class="modal-dialog">
@@ -157,30 +200,13 @@
   </div>
 </div>
 {% endif %}
-<div class="card{% if is_teacher %} d-none{% endif %}" id="version-card">
-  <div class="card-header" id="versions-heading">历史版本</div>
-  <div class="card-body p-0 table-responsive">
-    <table class="table table-sm mb-0 align-middle">
-      <thead><tr><th>版本</th><th>文件名</th><th>大小</th><th>迟交</th><th>提交时间</th><th></th></tr></thead>
-      <tbody id="version-rows"><tr><td colspan="6" class="text-muted p-3">加载中…</td></tr></tbody>
-    </table>
-  </div>
-  <div class="card-footer d-flex justify-content-between align-items-center">
-    <span id="version-page-info" class="text-muted" aria-live="polite"></span>
-    <div>
-      <button type="button" id="version-prev" class="btn btn-sm btn-outline-secondary" disabled>上一页</button>
-      <button type="button" id="version-next" class="btn btn-sm btn-outline-secondary" disabled>下一页</button>
-    </div>
-  </div>
-</div>
+{% endif %}
 {% endblock %}
 {% block scripts %}
 <script>
 window.ASSIGNMENT_ID = {{ assignment.id }};
 window.IS_TEACHER = {{ is_teacher|yesno:"true,false" }};
 window.ASSIGNMENT_STATUS = "{{ assignment.status }}";
-window.MY_SUBMISSION_ID = {{ my_submission.id|default:"null" }};
-window.CAN_SUBMIT = {{ can_submit|yesno:"true,false" }};
 </script>
-<script src="{% static 'js/assignment_detail.js' %}?v=batch1-1"></script>
+<script src="{% static 'js/assignment_detail.js' %}?v=submission-receipt-1"></script>
 {% endblock %}

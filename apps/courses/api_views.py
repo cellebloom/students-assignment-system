@@ -51,7 +51,7 @@ class CourseDetailView(APIView):
 class CourseMemberCollectionView(APIView):
     def get(self, request, course_id: int):
         course = get_course_or_404(course_id)
-        ensure_course_access(request.user, course)
+        ensure_course_teacher(request.user, course)
         paginator = StandardPagination()
         page = paginator.paginate_queryset(list_members(course), request, view=self)
         return paginator.get_paginated_response([serialize_member(member) for member in page])

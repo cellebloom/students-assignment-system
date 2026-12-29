@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-heading">
   <div><h1>我的查重复核</h1><p>{{ assignment.title }}</p></div>
-  <a class="btn btn-outline-primary" href="{% url 'assignment-detail' assignment.pk %}">返回作业</a>
+  <a class="btn btn-outline-primary" href="{% url 'assignment-detail' assignment.pk %}?tab=results">返回作业</a>
 </div>
 {% if error %}<div class="alert alert-warning" role="alert">{{ error }}</div>{% endif %}
 {% for decision in decisions %}
@@ -23,7 +23,7 @@
     {% if decision.version.version_no != decision.version.submission.latest_version_no %}
     <span class="badge bg-success">已提交新版本</span>
     {% elif decision.resubmit_deadline >= now %}
-    <a class="btn btn-sm btn-primary" href="{% url 'assignment-detail' assignment.pk %}">进入作业重交</a>
+    <a class="btn btn-sm btn-primary" href="{% url 'assignment-detail' assignment.pk %}?tab=submit">进入作业重交</a>
     {% else %}<span class="badge bg-warning text-dark">个人重交期限已过</span>{% endif %}
     {% endif %}
     {% endif %}

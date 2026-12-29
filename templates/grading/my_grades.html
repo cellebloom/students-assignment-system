@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}我的成绩 · {{ assignment.title }}{% endblock %}
 {% block content %}
-<a href="{% url 'assignment-detail' assignment.pk %}">← 返回作业详情</a>
+<a href="{% url 'assignment-detail' assignment.pk %}?tab=results">← 返回作业详情</a>
 <h4 class="mt-3">我的成绩 · {{ assignment.title }}</h4>
 {% if error %}<div class="alert alert-warning">{{ error }}</div>{% endif %}
 {% for grade in grades %}

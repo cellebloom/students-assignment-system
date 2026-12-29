@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}作业批改 · {{ student_name }}{% endblock %}
 {% block content %}
-<a href="{% url 'assignment-detail' assignment.pk %}">← 返回作业详情</a>
+<a href="{% url 'assignment-detail' assignment.pk %}?tab=submissions">← 返回作业详情</a>
 <div class="card mt-3 mb-3"><div class="card-body">
   <h4>作业批改 · {{ student_name }}</h4>
   <p>{{ assignment.title }} · 版本 v{{ version.version_no }} · {{ version.submitted_at|date:"Y-m-d H:i" }}</p>

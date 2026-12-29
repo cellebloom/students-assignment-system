@@ -18,11 +18,11 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Case, Exists, F, IntegerField, Max, OuterRef, Prefetch, Q, Subquery, Value, When
+from django.db.models import Case, Count, Exists, F, IntegerField, Max, OuterRef, Prefetch, Q, Subquery, Value, When
 from django.utils import timezone
 
 from apps.accounts.services import get_display_name
-from apps.assignments.models import Assignment, AssignmentRecipient, AssignmentStatus, LatePolicy
+from apps.assignments.models import Assignment, AssignmentRecipient, AssignmentStatus, LatePolicy, RecipientStatus
 from apps.audit.services import log_operation
 from apps.courses.models import CourseMember, MemberStatus
 from apps.courses.services import ensure_course_access, ensure_course_teacher, is_course_teacher
@@ -220,10 +220,11 @@ def submission_block_reason(user, assignment: Assignment) -> str | None:
         return "当前账号不在该作业的应交名单内"
     _, late_allowed = determine_lateness(assignment)
     if not late_allowed and not special_deadline:
-        return "作业已截止，当前规则不允许补交"
-    submission = get_my_submission(user, assignment)
-    if not assignment.allow_resubmit and submission and submission.latest_version_no is not None and not special_deadline:
-        return "该作业不允许重交"
+        return "作业已截止，不能提交。"
+    if not assignment.allow_resubmit and not special_deadline:
+        submission = get_my_submission(user, assignment)
+        if submission and submission.latest_version_no is not None:
+            return "该作业不允许重交"
     return None
 
 
@@ -431,6 +432,7 @@ def submit_version(*, user, assignment: Assignment, uploaded_file, request=None)
             if special_deadline:
                 is_late = False
 
+            AssignmentRecipient.objects.get_or_create(assignment=assignment, student=user)
             last_no = submission.versions.aggregate(Max("version_no"))["version_no__max"] or 0
             version_no = last_no + 1
             version = SubmissionVersion.objects.create(
@@ -501,23 +503,29 @@ def content_type_for(version: SubmissionVersion) -> str:
     return guessed or "application/octet-stream"
 
 
+def assignment_submission_counts(assignment: Assignment) -> dict:
+    recipients = AssignmentRecipient.objects.filter(assignment=assignment, status=RecipientStatus.REQUIRED)
+    submissions = Submission.objects.filter(assignment=assignment, latest_version_no__isnull=False)
+    counts = submissions.aggregate(
+        submitted_count=Count("pk"),
+        required_submitted_count=Count("pk", filter=Q(student_id__in=recipients.values("student_id"))),
+        late_count=Count("pk", filter=Q(status=SubmissionStatus.LATE)),
+    )
+    required = recipients.count()
+    required_submitted = counts["required_submitted_count"]
+    counts.update(
+        recipient_count=required,
+        not_submitted_count=max(required - required_submitted, 0),
+        submission_rate=round(required_submitted / required, 4) if required else 0.0,
+    )
+    return counts
+
+
 def submission_stats(assignment: Assignment) -> dict:
     """FR07: submission statistics for the course teacher."""
-    recipients = AssignmentRecipient.objects.filter(assignment=assignment)
-    total_recipients = recipients.count()
-    submitted = Submission.objects.filter(
-        assignment=assignment, status__in=[SubmissionStatus.SUBMITTED, SubmissionStatus.LATE]
-    ).count()
-    late = Submission.objects.filter(assignment=assignment, status=SubmissionStatus.LATE).count()
-    pending = max(total_recipients - submitted, 0)
-    rate = round(submitted / total_recipients, 4) if total_recipients else 0.0
     return {
         "assignment_id": assignment.pk,
-        "recipient_count": total_recipients,
-        "submitted_count": submitted,
-        "not_submitted_count": pending,
-        "late_count": late,
-        "submission_rate": rate,
+        **assignment_submission_counts(assignment),
         "version_count": SubmissionVersion.objects.filter(submission__assignment=assignment).count(),
     }
 

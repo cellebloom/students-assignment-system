@@ -25,8 +25,8 @@
             actions += ' <button class="btn btn-sm btn-outline-success btn-publish" data-id="' + item.id +
               '" data-treatment="' + Api.escape(item.exact_match_treatment || '') + '">发布</button>';
           }
-          return '<tr>' +
-            '<td><a class="assignment-title" href="' + detailUrl + '">' + Api.escape(item.title) + '</a>' +
+          return '<tr class="assignment-row position-relative">' +
+            '<td><a class="assignment-title stretched-link" href="' + detailUrl + '">' + Api.escape(item.title) + '</a>' +
               (isTeacher && exactMatchLabels[item.exact_match_treatment] ?
                 '<div class="small text-muted">全文相同时' + exactMatchLabels[item.exact_match_treatment] + '</div>' : '') + '</td>' +
             '<td>' + Api.escape(Api.formatDateTime(item.deadline, false)) + '</td>' +
@@ -71,6 +71,7 @@
 
   $(function () {
     loadAssignments();
+    if (!isTeacher) return;
     loadMembers();
 
     $(document).on('click', '.btn-publish', function () {

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}{{ task_title }} · 作业管理系统{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <h1>{{ task_title }}</h1>
+  <a class="btn btn-outline-primary" href="{% url 'dashboard' %}">返回首页</a>
+</div>
+<section class="panel">
+  {% if task_rows %}
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead><tr><th scope="col">作业</th><th scope="col">课程</th><th scope="col">学生</th><th scope="col">版本</th><th scope="col">操作</th></tr></thead>
+      <tbody>
+        {% for row in task_rows %}
+        <tr>
+          <td><a href="{% url 'assignment-detail' row.assignment.pk %}">{{ row.assignment.title }}</a></td>
+          <td>{{ row.assignment.course.name }} · {{ row.assignment.course.semester }}</td>
+          <td>{{ row.student_name }}</td>
+          <td>v{{ row.version_no }}</td>
+          <td><a class="btn btn-sm btn-outline-primary text-nowrap" href="{{ row.detail_url }}">{{ row.detail_label }}</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if task_page.has_other_pages %}
+  <div class="list-pagination">
+    <span>第 {{ task_page.number }} / {{ task_page.paginator.num_pages }} 页</span>
+    <div>
+      {% if task_page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ task_page.previous_page_number }}">上一页</a>{% endif %}
+      {% if task_page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ task_page.next_page_number }}">下一页</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="empty-state">暂无记录</div>
+  {% endif %}
+</section>
+{% endblock %}

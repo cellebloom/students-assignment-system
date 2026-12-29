@@ -35,7 +35,7 @@
     var $result = $('#web-compare-result').empty();
     var $summary = $('<section class="card mb-3">').appendTo($result);
     var $body = $('<div class="card-body">').appendTo($summary);
-    $('<h5>').text('网上比对 #' + data.id + ' · ' + (statusText[data.status] || data.status)).appendTo($body);
+    $('<h5>').text('网上比对 · ' + (statusText[data.status] || data.status)).appendTo($body);
     $('<p>').text('检索 ' + data.checked_sentences + ' 个句子 · 匹配记录 ' + data.hit_count +
       ' 条 · 去重来源 ' + (data.source_count || 0) + ' 个 · 命中句子 ' + (data.matched_sentence_count || 0) +
       ' 个 · 达到阈值 ' + data.flagged_count + ' 条 · 阈值 ' + percent(data.threshold)).appendTo($body);

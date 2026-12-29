@@ -149,15 +149,17 @@ class CourseListPageTests(TestCase):
         self.assertIn("新建课程", body)
         self.assertIn("js/course_list.js", body)
 
-    def test_semester_is_a_select_with_year_season_options(self):
+    def test_semester_wheels_offer_years_and_seasons_and_default_to_current(self):
         self.client.force_login(self.teacher)
         body = self.client.get("/courses/").content.decode("utf-8")
-        self.assertIn('<select class="form-select" id="new-course-semester"', body)
-        self.assertNotIn('id="new-course-semester" maxlength', body)
-        for option in ("2026秋", "2027春", "2027秋"):
-            self.assertIn('<option value="%s"' % option, body)
-        # 当前学期默认选中，教师不必每次手动改
-        self.assertIn('<option value="%s" selected>' % current_semester(), body)
+        self.assertIn('id="semester-year" role="listbox"', body)
+        self.assertIn('id="semester-season" role="listbox"', body)
+        for semester in semester_options():
+            self.assertIn(f'data-value="{semester[:4]}"', body)
+        for season in ("春", "秋"):
+            self.assertIn(f'data-value="{season}"', body)
+        for current_value in (current_semester()[:4], current_semester()[4:]):
+            self.assertIn(f'data-value="{current_value}" aria-selected="true"', body)
 
     def test_student_has_no_semester_select(self):
         self.client.force_login(self.student)

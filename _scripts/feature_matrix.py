@@ -259,7 +259,7 @@ def main() -> int:
     check("MEMBER list has 2 members", body.get("data", {}).get("total") == 2, body)
 
     status, body, _ = student.request("GET", "/api/v1/courses/%d/members/" % course_id)
-    check("MEMBER student can view members -> 200", status == 200, status)
+    check("MEMBER student cannot view members -> 403", status == 403, status)
 
     status, body, _ = teacher.request(
         "POST",
