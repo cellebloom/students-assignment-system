@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}课程管理 · 作业管理系统{% endblock %}
+{% block content %}
+<div class="management">
+<div class="page-heading"><h1>课程管理</h1></div>
+{% include "courses/join_messages.html" %}
+<section class="panel">
+<div class="panel-heading flex-wrap">
+<nav class="mg-tabs">
+<a href="?status=active" {% if status == 'active' %}aria-current="page"{% endif %}>进行中</a>
+<a href="?status=archived" {% if status == 'archived' %}aria-current="page"{% endif %}>已归档</a>
+<a href="?status=deleted" {% if status == 'deleted' %}aria-current="page"{% endif %}>课程回收站</a>
+</nav>
+<form class="d-flex gap-2 flex-wrap" method="get">
+<input type="hidden" name="status" value="{{ status }}">
+<select class="form-select w-auto" name="term" aria-label="按学期筛选" onchange="this.form.submit()"><option value="">全部学期</option>
+{% for t in terms %}<option {% if term == t %}selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+<input class="form-control w-auto" type="search" name="q" value="{{ q }}" placeholder="课程名、课程号或教师" aria-label="搜索课程">
+<button class="btn btn-primary">搜索</button></form></div>
+<div class="table-responsive"><table class="table"><thead><tr><th>课程名称</th><th>课程号</th><th>教师</th><th>学期</th><th>学生</th><th>操作</th></tr></thead>
+<tbody>{% for c in page %}<tr>
+<td>{{ c.name }}</td><td>{{ c.code }}</td><td>{{ c.owner }}</td><td>{{ c.semester }}</td><td>{{ c.students }} 人</td>
+<td><form class="d-flex gap-2 align-items-center text-nowrap" method="post" onsubmit="return confirm('确认' + this.querySelector('button').textContent + '这门课程吗？')">
+{% csrf_token %}<input name="course" type="hidden" value="{{ c.pk }}">
+<a href="?{{ keep }}&amp;page={{ page.number }}&amp;members={{ c.pk }}#roster">成员</a>
+{% if status == 'deleted' %}<button class="btn btn-sm btn-outline-primary" name="action" value="restore">恢复课程</button>
+{% elif status == 'active' %}<button class="btn btn-sm btn-outline-secondary" name="action" value="archive">归档</button>
+{% else %}<button class="btn btn-sm btn-outline-primary" name="action" value="reopen">重新启用</button>{% endif %}
+</form></td></tr>{% empty %}<tr><td colspan="6" class="empty-state">暂无符合条件的课程</td></tr>{% endfor %}</tbody></table></div>
+<div class="list-pagination"><span>共 {{ page.paginator.count }} 门 · 第 {{ page.number }} / {{ page.paginator.num_pages }} 页</span>
+<div>{% if page.has_previous %}<a href="?{{ keep }}&amp;page={{ page.previous_page_number }}">上一页</a>{% endif %}
+{% if page.has_next %}<a href="?{{ keep }}&amp;page={{ page.next_page_number }}">下一页</a>{% endif %}</div></div>
+</section>
+{% if selected %}<section class="panel mt-3" id="roster">
+<div class="panel-heading"><h2>{{ selected.name }} · {{ selected.semester }} · 课程成员</h2><a href="?{{ keep }}&amp;page={{ page.number }}">收起</a></div>
+<div class="table-responsive"><table class="table"><thead><tr><th>姓名</th><th>账号</th><th>学院</th><th>身份</th></tr></thead>
+<tbody>{% for m in members %}<tr><td>{{ m.user.profile.display_name|default:m.user.username }}</td><td>{{ m.user.username }}</td><td>{{ m.user.profile.college|default:"未登记" }}</td><td>{{ m.get_member_role_display }}</td></tr>
+{% empty %}<tr><td colspan="4">暂无成员</td></tr>{% endfor %}</tbody></table></div>
+<div class="list-pagination">第 {{ members.number }} / {{ members.paginator.num_pages }} 页
+{% if members.has_previous %}<a href="?{{ keep }}&amp;page={{ page.number }}&amp;members={{ selected.pk }}&amp;mp={{ members.previous_page_number }}#roster">上一页</a>{% endif %}
+{% if members.has_next %}<a href="?{{ keep }}&amp;page={{ page.number }}&amp;members={{ selected.pk }}&amp;mp={{ members.next_page_number }}#roster">下一页</a>{% endif %}</div>
+</section>{% endif %}
+</div>
+{% endblock %}

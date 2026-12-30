@@ -1,14 +1,33 @@
 {% extends "base.html" %}
 {% block title %}管理工作台 · 作业管理系统{% endblock %}
 {% block content %}
-<div class="page-heading"><h1>管理工作台</h1></div>
-<section class="admin-overview" aria-label="系统概况">
-  <div><span>账号总数</span><strong>{{ account_count }}</strong></div>
-  <div><span>启用账号</span><strong>{{ active_account_count }}</strong></div>
-  <div><span>进行中课程</span><strong>{{ active_course_count }}</strong></div>
+<div class="management">
+<div class="page-heading"><h1>管理工作台</h1><a class="term-link" href="{% url 'manage-semester' %}">{{ term }}学期 ↗</a></div>
+<section class="mg-stats">
+  <a href="{% url 'admin-accounts' %}?role=student">学生账号<strong>{{ students }}</strong></a>
+  <a href="{% url 'admin-accounts' %}?role=teacher">教师账号<strong>{{ teachers }}</strong></a>
+  <a href="{% url 'manage-courses' %}?term={{ term|urlencode }}">本学期进行中课程<strong>{{ courses }}</strong></a>
+  <a href="{% url 'manage-courses' %}?status=deleted">课程回收站<strong>{{ deleted }}</strong></a>
 </section>
-<section class="panel admin-links" aria-label="管理功能">
-  <a href="{% url 'admin-accounts' %}">账号管理 <span aria-hidden="true">›</span></a>
-  <a href="{% url 'audit-logs' %}">操作日志 <span aria-hidden="true">›</span></a>
+<div class="mg-grid">
+<section class="panel">
+  <div class="panel-heading"><h2>最近操作</h2><a href="{% url 'audit-logs' %}">全部日志 ↗</a></div>
+  <div class="table-responsive"><table class="table"><thead><tr><th>操作人</th><th>操作内容</th><th>时间</th></tr></thead>
+  <tbody>{% for log in logs %}<tr><td>{{ log.actor }}</td><td>{{ log.label }}</td><td>{{ log.created_at|date:"m-d H:i" }}</td></tr>
+  {% empty %}<tr><td colspan="3">暂无操作记录</td></tr>{% endfor %}</tbody></table></div>
 </section>
+<aside>
+<section class="panel mg-links">
+  <div class="panel-heading"><h2>快捷操作</h2></div>
+  <a href="{% url 'admin-accounts' %}?new=1">新建账号</a>
+  <a href="{% url 'account-import' %}">批量导入账号</a>
+  <a href="{% url 'manage-courses' %}">课程管理</a>
+  <a href="{% url 'manage-semester' %}">调整当前学期</a>
+</section>
+<section class="panel mg-info">
+  <div>今日作业提交<strong>{{ submissions }} 次</strong></div>
+  <div>已停用账号<strong>{{ inactive }} 个</strong></div>
+</section>
+</aside></div>
+</div>
 {% endblock %}

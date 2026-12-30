@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{% if account %}编辑账号 · {{ account.username }}{% else %}批量导入账号{% endif %} · 作业管理系统{% endblock %}
+{% block content %}
+<div class="management">
+<div class="page-heading"><h1>{% if account %}编辑账号 · {{ account.username }}{% else %}批量导入账号{% endif %}</h1><a href="{% url 'admin-accounts' %}">返回账号管理</a></div>
+<form class="panel mg-form" method="post" enctype="multipart/form-data">{% csrf_token %}
+{% if not account %}
+<a href="?template=1" class="btn btn-outline-primary">下载 Excel 模板 ↓</a>
+<p>身份填写学生、教师或助教。单次最多 500 人，学院可留空。</p>
+{% endif %}
+{{ form.as_p }}
+<button class="btn btn-primary">{% if account %}保存修改{% else %}确认导入{% endif %}</button>
+</form>
+</div>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}学期管理 · 作业管理系统{% endblock %}
+{% block content %}
+<div class="management">
+<div class="page-heading"><h1>学期管理</h1></div>
+{% include "courses/join_messages.html" %}
+<form class="panel mg-form" method="post">{% csrf_token %}
+<h2>当前学期 · {{ term }}</h2>
+<label><input type="radio" name="mode" value="auto" {% if not manual %}checked{% endif %}> 自动切换（当前为 {{ auto }}）</label>
+<label><input type="radio" name="mode" value="manual" {% if manual %}checked{% endif %}> 手动指定</label>
+<div class="d-flex gap-2" id="semester-fields">
+<input aria-label="年份" name="year" type="number" min="1000" max="9999" required value="{{ term|slice:':4' }}">
+<select name="season" aria-label="季节"><option>春</option><option {% if '秋' in term %}selected{% endif %}>秋</option></select>
+</div>
+<p>保存后，全校用户的默认学期都会更新。已有课程与作业保留在原学期。</p>
+<button class="btn btn-primary">保存设置</button>
+</form>
+<script>
+const fields = document.querySelectorAll('#semester-fields input, #semester-fields select');
+function toggleTerm() {
+  fields.forEach(field => field.disabled = document.querySelector('[name=mode]:checked').value === 'auto');
+}
+document.querySelectorAll('[name=mode]').forEach(input => input.addEventListener('change', toggleTerm));
+toggleTerm();
+</script>
+</div>
+{% endblock %}

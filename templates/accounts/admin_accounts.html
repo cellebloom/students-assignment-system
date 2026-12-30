@@ -3,15 +3,17 @@
 {% block title %}账号管理 · 作业管理系统{% endblock %}
 {% block content %}
 <div class="page-heading">
-  <div><h1>账号管理</h1><small class="text-muted">管理员可创建账号、调整角色与停用账号；停用不会删除历史数据。</small></div>
-  <button class="btn btn-primary" id="btn-new-account" type="button">新建账号</button>
+  <div><h1>账号管理</h1></div>
+  <div><a class="btn btn-outline-primary" href="{% url 'account-import' %}">批量导入</a>
+  <button class="btn btn-primary" id="btn-new-account"  type="button">新建账号</button></div>
 </div>
-<div id="account-alert" class="alert d-none" role="alert"></div>
+{% include "courses/join_messages.html" %}
+<div id="account-alert"  class="alert d-none" role="alert"></div>
 <section class="panel">
   <div class="panel-heading">
     <span class="count-label" id="account-count">加载中…</span>
     <form id="account-filter" class="search-form">
-      <input class="form-control" type="search" enterkeyhint="search" id="filter-search" placeholder="按账号搜索" aria-label="按账号搜索">
+      <input class="form-control" type="search" enterkeyhint="search" id="filter-search" placeholder="账号、姓名或学院" aria-label="账号、姓名或学院">
       <select class="form-select" id="filter-role" aria-label="按角色筛选" style="max-width:130px">
         <option value="">全部角色</option>
         {% for value, label in role_options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
@@ -63,5 +65,5 @@
 window.CURRENT_USER_ID = {{ user.id }};
 window.ROLE_LABELS = { {% for value, label in role_options %}"{{ value }}": "{{ label }}"{% if not forloop.last %}, {% endif %}{% endfor %} };
 </script>
-<script src="{% static 'js/admin_accounts.js' %}?v=batch2-1"></script>
+<script src="{% static 'js/admin_accounts.js' %}?v=management-2"></script>
 {% endblock %}

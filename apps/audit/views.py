@@ -14,6 +14,14 @@ from apps.accounts.services import get_display_name, get_role
 from .models import OperationLog
 
 ACTION_LABELS = {
+    "course.delete": "删除课程",
+    "course.restore": "恢复课程",
+    "course.archive": "归档课程",
+    "course.reopen": "重新启用课程",
+    "semester.update": "调整当前学期",
+    "user.import": "批量导入账号",
+    "user.profile": "修改个人信息",
+    "user.reset_password": "重置密码",
     "course.create": "创建课程",
     "course.update": "修改课程",
     "member.add": "添加成员",

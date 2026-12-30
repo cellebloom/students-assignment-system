@@ -32,6 +32,12 @@ def semester_options(anchor_year: int | None = None, back: int = 1, forward: int
 
 def current_semester(today=None) -> str:
     """默认学期：7 月及以后算秋季学期，否则算春季学期。"""
+    if today is None:
+        from .models import SemesterSetting
+
+        override = SemesterSetting.objects.filter(pk=1).values_list("semester", flat=True).first()
+        if override:
+            return override
     day = today or timezone.localdate()
     season = AUTUMN if day.month >= 7 else SPRING
     return f"{day.year}{season}"

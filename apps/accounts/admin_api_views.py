@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from django.contrib.auth import get_user_model
+from django.db.models import Q
 from rest_framework.views import APIView
 
 from config.api import StandardPagination, success_response
@@ -20,10 +21,15 @@ class UserCollectionView(APIView):
         queryset = User.objects.select_related("profile").order_by("id")
         search = (request.query_params.get("search") or "").strip()
         if search:
-            queryset = queryset.filter(username__icontains=search)
+            queryset = queryset.filter(Q(username__icontains=search) | Q(profile__display_name__icontains=search) | Q(profile__college__icontains=search))
         role = (request.query_params.get("role") or "").strip()
         if role:
-            queryset = queryset.filter(profile__role=role)
+            if role == "admin":
+                queryset = queryset.filter(Q(is_superuser=True) | Q(profile__role=role))
+            elif role == "student":
+                queryset = queryset.filter(Q(profile__role=role) | Q(profile__isnull=True), is_superuser=False)
+            else:
+                queryset = queryset.filter(profile__role=role, is_superuser=False)
         paginator = StandardPagination()
         page = paginator.paginate_queryset(queryset, request, view=self)
         items = [serialize_user(user) for user in page]

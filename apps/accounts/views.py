@@ -4,7 +4,7 @@ from __future__ import annotations
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.contrib.auth import get_user_model, logout
+from django.contrib.auth import logout
 from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import PasswordChangeView
@@ -96,16 +96,9 @@ class AdminDashboardView(LoginRequiredMixin, TemplateView):
         return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
-        from apps.courses.models import Course, CourseStatus
+        from .management_pages import dashboard_context
 
-        context = super().get_context_data(**kwargs)
-        accounts = get_user_model().objects.all()
-        context.update(
-            account_count=accounts.count(),
-            active_account_count=accounts.filter(is_active=True).count(),
-            active_course_count=Course.objects.filter(status=CourseStatus.ACTIVE).count(),
-        )
-        return context
+        return {**super().get_context_data(**kwargs), **dashboard_context()}
 
 
 class AdminAccountsPageView(LoginRequiredMixin, TemplateView):

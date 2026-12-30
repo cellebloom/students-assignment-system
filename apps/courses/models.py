@@ -111,3 +111,7 @@ class CourseJoinRequest(models.Model):
         verbose_name = "加入课程申请"
         verbose_name_plural = "加入课程申请"
         constraints = [models.UniqueConstraint(fields=["course", "student"], name="uk_course_join_request")]
+
+
+class SemesterSetting(models.Model):
+    semester = models.CharField("手动指定学期", max_length=5, blank=True, default="")

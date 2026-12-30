@@ -6,7 +6,7 @@
   <meta name="csrf-token" content="{{ csrf_token }}">
   <title>{% block title %}作业提交与查重系统{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=roles-course-actions-1">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=management-2">
 </head>
 <body class="{% if not user.is_authenticated %}login-page{% endif %}">
 <header class="site-header">
@@ -19,7 +19,10 @@
       <a href="{% url 'course-list' %}" class="{% if request.resolver_match.url_name == 'course-list' or request.resolver_match.url_name == 'course-detail' %}active{% endif %}"><span>▤</span> 我的课程</a>
       <a href="{% url 'assignment-list' %}" class="{% if request.resolver_match.url_name == 'assignment-list' or request.resolver_match.url_name == 'assignment-detail' %}active{% endif %}"><span>▧</span> 作业列表</a>
       {% endif %}
-      {% if is_admin %}<a href="{% url 'admin-accounts' %}" class="{% if request.resolver_match.url_name == 'admin-accounts' %}active{% endif %}"><span>⚙</span> 账号管理</a><a href="{% url 'audit-logs' %}" class="{% if request.resolver_match.url_name == 'audit-logs' %}active{% endif %}"><span>▤</span> 操作日志</a>{% endif %}
+      {% if is_admin %}<a href="{% url 'admin-accounts' %}" class="{% if request.resolver_match.url_name == 'admin-accounts' %}active{% endif %}"><span>⚙</span> 账号管理</a>
+      <a href="{% url 'manage-courses' %}" class="{% if request.resolver_match.url_name == 'manage-courses' %}active{% endif %}">课程管理</a>
+      <a href="{% url 'manage-semester' %}" class="{% if request.resolver_match.url_name == 'manage-semester' %}active{% endif %}">学期管理</a>
+      <a href="{% url 'audit-logs' %}" class="{% if request.resolver_match.url_name == 'audit-logs' %}active{% endif %}"><span>▤</span> 操作日志</a>{% endif %}
     </div>
     <div class="nav-account">
       <div class="dropdown">

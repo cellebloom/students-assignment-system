@@ -43,6 +43,7 @@
               ' account-toggle" data-user="' + item.id + '" data-active="' + (item.is_active ? '1' : '0') + '"' +
               (isSelf && item.is_active ? ' disabled title="不能停用当前登录的管理员账号"' : '') + '>' +
               (item.is_active ? '停用' : '启用') + '</button>';
+          if (item.role !== 'admin') actions += ' <a class="btn btn-sm btn-outline-primary" href="/accounts/' + item.id + '/edit/">编辑</a>';
           return '<tr>' +
             '<td>' + Api.escape(item.username) + (isSelf ? ' <span class="badge bg-info">当前账号</span>' : '') + '</td>' +
             '<td>' + Api.escape(item.display_name) + '</td>' +
@@ -66,6 +67,8 @@
   }
 
   $(function () {
+    var params = new URLSearchParams(window.location.search);
+    if (ACCOUNT_ROLES.includes(params.get('role'))) $('#filter-role').val(params.get('role'));
     loadAccounts();
 
     $('#account-filter').on('submit', function (event) {
@@ -83,6 +86,8 @@
       $('#new-account-role').val('student');
       $('#account-modal').modal('show');
     });
+
+    if (params.has('new')) $('#btn-new-account').trigger('click');
 
     $('#btn-save-account').on('click', function () {
       Api.hideAlert('#account-form-error');
@@ -123,7 +128,7 @@
       });
     });
 
-    $(document).on('click', '.account-toggle', function () {
+    $(document).on('click', '#account-rows .account-toggle', function () {
       var userId = $(this).data('user');
       var wasActive = String($(this).data('active')) === '1';
       if (wasActive && !confirm('确认停用该账号？停用后该账号将无法登录，历史数据保留。')) { return; }
