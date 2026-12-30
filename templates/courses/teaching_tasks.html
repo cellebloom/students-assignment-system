@@ -42,7 +42,7 @@
           <td>{{ row.assignment.title }}</td>
           <td>{{ row.assignment.course.name }} · {{ row.assignment.course.semester }}</td>
           <td>{{ row.student_name }}</td>
-          <td>v{{ row.version_no }}</td>
+          <td>{% if row.version_no %}v{{ row.version_no }}{% else %}未提交{% endif %}</td>
           <td><a class="btn btn-sm btn-outline-primary text-nowrap stretched-link" href="{{ row.detail_url }}" aria-label="{{ row.detail_label }} · {{ row.assignment.title }} · {{ row.student_name }}">{{ row.detail_label }}</a></td>
         </tr>
         {% endfor %}

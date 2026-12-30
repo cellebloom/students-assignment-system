@@ -15,7 +15,7 @@
       <div class="assignment-grade"><dt>{% if is_teacher %}满分{% else %}成绩{% endif %}</dt><dd>{% if is_teacher %}100{% elif published_grade %}{{ published_grade.score }} / 100{% else %}未发布{% endif %}</dd></div>
       <div><dt>开启时间</dt><dd>{% if opened_at %}{{ opened_at|date:"Y-m-d H:i" }}{% elif assignment.status == 'draft' %}未开启{% else %}未记录{% endif %}</dd></div>
       <div><dt>允许迟交</dt><dd>{% if assignment.late_policy == 'reject' %}否{% else %}是{% if is_teacher and assignment.late_policy == 'mark_late' %}（标记迟交）{% endif %}{% endif %}</dd></div>
-      <div><dt>关闭时间</dt><dd>{{ assignment.deadline|date:"Y-m-d H:i" }}</dd></div>
+      <div><dt>关闭时间</dt><dd>{{ assignment.deadline|date:"Y-m-d H:i"|default:"待设置" }}</dd></div>
       <div><dt>状态</dt><dd>{{ assignment_availability }}</dd></div>
     </dl>
   </section>
@@ -46,7 +46,7 @@
       <a class="btn btn-sm btn-outline-primary" href="{% url 'api-version-download' latest_submission_version.pk %}">下载作业</a>
     </section>
     {% else %}
-    <p class="text-muted mb-3">尚未提交</p>
+    <p class="text-muted mb-3">尚未提交{% if resubmit_due_at %} · 补交截止 {{ resubmit_due_at|date:"Y-m-d H:i" }}{% endif %}</p>
     {% endif %}
     {% if can_submit %}
     <form id="upload-form" class="row g-2 align-items-end">
@@ -72,7 +72,7 @@
 <div class="card mb-3"><div class="card-body">
   <h5>我的成绩</h5>
   {% for grade in published_grades %}
-  <p><strong>v{{ grade.version.version_no }} · {{ grade.score }} / 100</strong> · {{ grade.published_at|date:"Y-m-d H:i" }}</p>
+  <p><strong>{% if grade.version_id %}v{{ grade.version.version_no }}{% else %}未提交{% endif %} · {{ grade.score }} / 100</strong> · {{ grade.published_at|date:"Y-m-d H:i" }}</p>
   <p>{{ grade.comment|default:"暂无评语"|linebreaksbr }}</p>
   {% for appeal in grade.appeals.all %}
   <div class="border rounded p-3 mb-2">
@@ -87,8 +87,35 @@
 {% elif active_tab == 'submissions' %}
 {% if can_manage_grades %}
 <div class="card mb-3"><div class="card-body">
+  {% for message in messages %}<div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %}">{{ message }}</div>{% endfor %}
   <h5>批改进度</h5><p id="grading-progress" class="text-muted" aria-live="polite">加载中…</p>
   <button id="publish-all-grades" class="btn btn-success" disabled>统一发布成绩</button>
+  {% if can_close_zero %}
+  <button class="btn btn-outline-danger" id="close-zero" data-bs-toggle="modal" data-bs-target="#zero-confirm" disabled>关闭提交并将未交作业记零分</button>
+  <div class="modal fade" id="zero-confirm" tabindex="-1" aria-labelledby="zero-title">
+    <div class="modal-dialog modal-dialog-centered">
+      <form method="post" action="{% url 'assignment-collection' assignment.pk %}" class="modal-content">
+        {% csrf_token %}<input type="hidden" name="action" value="close-zero">
+        <div class="modal-header"><h5 id="zero-title" class="modal-title">确认关闭提交并记零分？</h5></div>
+        <div class="modal-body">
+          <strong>{{ assignment.title }}</strong>
+          <p class="mt-2" id="zero-counts"></p>
+          <p class="mb-0">关闭后仅保留已获准的重交和补交。已有成绩不变，零分保存为草稿，发布后学生可申诉。</p>
+        </div>
+        <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+          <button class="btn btn-danger" name="confirmed" value="yes">确认关闭并记零分</button></div>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+  {% if assignment.status == 'closed' %}
+  <button type="button" class="btn btn-outline-primary" data-bs-toggle="collapse" data-bs-target="#reopen-form">重新开放提交</button>
+  <form class="collapse mt-3" id="reopen-form" method="post" action="{% url 'assignment-collection' assignment.pk %}">
+    {% csrf_token %}<input type="hidden" name="action" value="reopen">
+    <label>新截止时间（北京时间） <input type="datetime-local" name="due" required></label>
+    <button class="btn btn-primary" name="confirmed" value="yes">确认重新开放</button>
+  </form>
+  {% endif %}
 </div></div>
 {% endif %}
 <div class="card mb-3">
@@ -134,8 +161,8 @@
   <h5>待处理成绩申诉</h5>
   {% for appeal in pending_appeals %}
   <div class="d-flex justify-content-between align-items-center border-bottom py-2">
-    <span>{{ appeal.grade.version.submission.student.profile.display_name|default:appeal.grade.version.submission.student.username }} · v{{ appeal.grade.version.version_no }} · {{ appeal.created_at|date:"Y-m-d H:i" }}</span>
-    <a class="btn btn-outline-primary btn-sm" href="{% url 'grade-page' appeal.grade.version.pk %}">处理申诉</a>
+    <span>{{ appeal.grade.owner.student.profile.display_name|default:appeal.grade.owner.student.username }} · {% if appeal.grade.version_id %}v{{ appeal.grade.version.version_no }}{% else %}未提交{% endif %} · {{ appeal.created_at|date:"Y-m-d H:i" }}</span>
+    <a class="btn btn-outline-primary btn-sm" href="{{ appeal.grade.grading_url }}">处理申诉</a>
   </div>
   {% endfor %}
 </div></div>
@@ -146,6 +173,7 @@
 {% endif %}
 {% if active_tab == 'view' %}
 {% if is_teacher and assignment.status == 'draft' %}
+{% include "assignments/publish_modal.html" %}
 <div class="modal fade" id="edit-assignment-modal" tabindex="-1" aria-labelledby="edit-assignment-title">
   <div class="modal-dialog">
     <div class="modal-content">
@@ -190,5 +218,6 @@ window.ASSIGNMENT_ID = {{ assignment.id }};
 window.IS_TEACHER = {{ is_teacher|yesno:"true,false" }};
 window.ASSIGNMENT_STATUS = "{{ assignment.status }}";
 </script>
-<script src="{% static 'js/assignment_detail.js' %}?v=grading-action-1"></script>
+<script src="{% static 'js/assignment_detail.js' %}?v=missing-grades-2"></script>
+{% if is_teacher %}<script src="{% static 'js/assignment_publish.js' %}?v=1"></script>{% endif %}
 {% endblock %}

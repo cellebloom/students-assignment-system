@@ -20,9 +20,13 @@
     Api.get('/api/v1/assignments/' + assignmentId + '/grades/publish/')
       .then(function (data) {
         progress = data;
+        $('#zero-counts').text('应交 ' + data.required + ' 人，已交 ' + data.submitted + ' 人，未交 ' +
+          data.missing + ' 人。将新增 ' + data.zero_candidates + ' 份零分草稿。');
+        $('#close-zero').prop('disabled', false).toggle(!$('#reopen-form').length || data.zero_candidates > 0);
+
         $('#grading-progress').text('应交 ' + data.required + ' 人 · 已交 ' + data.submitted + ' 人 · 待批改 ' + data.ungraded +
           ' 人 · 待重交 ' + data.awaiting_resubmission + ' 人 · 重交逾期 ' + data.resubmission_overdue +
-          ' 人 · 已评分待发布 ' + data.drafts + ' 人 · 已发布 ' + data.published + ' 人');
+          ' 人 · 待补交 ' + data.makeup + ' 人 · 已评分待发布 ' + data.drafts + ' 人 · 已发布 ' + data.published + ' 人');
         $('#publish-all-grades').prop('disabled', data.all_published)
           .toggleClass('btn-success', !data.all_published)
           .toggleClass('btn-outline-secondary', data.all_published)
@@ -54,14 +58,18 @@
               '<td>' + Api.escape(item.student_name) + '</td>' +
               '<td>' + Api.escape(item.student_username) + '</td>' +
               '<td><span class="status-pill amber">未提交</span></td>' +
-              '<td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>';
+              '<td>—</td><td>' + (item.grade_score == null ? '—' : Api.escape(item.grade_score)) +
+              (item.makeup ? ' · 待补交' : item.grade_status ? ' · ' + gradeStatus[item.grade_status] : '') +
+              '</td><td>—</td><td>—</td><td>' +
+              (item.can_grade ? '<a class="btn btn-sm btn-primary" href="/recipients/' + item.recipient_id +
+                '/grade/">' + (item.grade_status ? '查看评分' : '评分') + '</a>' : '—') + '</td></tr>';
           }
           var latest = item.latest_version;
           var download = latest ? '/api/v1/versions/' + latest.version_id + '/download/' : '';
-          var waiting = item.resubmission_status === 'waiting' || item.resubmission_status === 'overdue';
+          var waiting = item.makeup || item.resubmission_status === 'waiting' || item.resubmission_status === 'overdue';
           var gradingLabel = gradeStatus[item.grade_status] || '待批改';
           if (waiting) {
-            gradingLabel = item.resubmission_status === 'overdue' ? '重交逾期' : '待重交';
+            gradingLabel = item.makeup ? '待补交' : item.resubmission_status === 'overdue' ? '重交逾期' : '待重交';
           }
           var versionNote = waiting ? '原提交' :
             item.resubmission_status === 'received' ? '已重交（原 v' + item.resubmitted_from + '）' : '';
@@ -69,7 +77,7 @@
             '<td>' + Api.escape(item.student_name) + '</td>' +
             '<td>' + Api.escape(item.student_username) + '</td>' +
             '<td><strong>' + Api.escape(gradingLabel) + '</strong>' +
-              (waiting && item.resubmit_deadline ? '<div class="small text-muted">重交截止 ' +
+              (waiting && item.resubmit_deadline ? '<div class="small text-muted">' + (item.makeup ? '补交截止 ' : '重交截止 ') +
                 Api.escape(Api.formatDateTime(item.resubmit_deadline, false)) + '</div>' : '') +
               (item.pending_appeal ? '<div class="small text-danger">待处理申诉</div>' : '') + '</td>' +
             '<td>' + reviewBadge(item) + '</td>' +
@@ -197,6 +205,10 @@
   $(function () {
     $('#btn-edit-assignment').on('click', function () { loadAssignmentForEdit(); });
 
+    if (window.location.hash === '#edit' && $('#btn-edit-assignment').length) {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+      loadAssignmentForEdit();
+    }
     $('#btn-save-assignment-edit').on('click', function () {
       Api.hideAlert('#edit-assignment-error');
       var title = ($('#edit-title').val() || '').trim();

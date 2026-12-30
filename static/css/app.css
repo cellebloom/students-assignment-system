@@ -35,7 +35,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #aab9ff;outline-offset:3p
 .metric-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin:0 0 24px}
 .metric-card{padding:20px 24px;background:#fff;border:1px solid var(--line);border-radius:10px}
 .metric-label{display:flex;justify-content:space-between;color:#788196;font-size:12px}
-.metric-grid.teacher-tool-grid{grid-template-columns:repeat(4,minmax(0,1fr));margin:0;padding:0 24px 24px}
+.metric-grid.teacher-tool-grid{grid-template-columns:repeat(4,minmax(0,1fr));margin:0;padding:24px}
 .teacher-task-card{color:inherit}
 .teacher-task-card:hover{color:inherit;border-color:#8295d9;background:#f8faff}
 .metric-card strong{display:inline-block;font-size:30px;line-height:1.3;font-weight:650;margin-top:8px;letter-spacing:-1px}
@@ -70,8 +70,8 @@ a:focus-visible,button:focus-visible{outline:3px solid #aab9ff;outline-offset:3p
 .course-submission-panel{margin-bottom:24px}
 .teacher-course-grid{display:grid;grid-template-columns:1fr;gap:15px;padding:0 24px 24px}
 .teacher-course-summary{border:1px solid #e8edf3;border-radius:0;overflow:hidden;color:var(--ink)}
-.course-summary-top{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;padding:16px 19px;background:#eef7f5;border-bottom:1px solid #e1eeeb}
-.course-summary-top h3{font-size:20px;margin:5px 0 0;color:#244e55;font-weight:700;overflow-wrap:anywhere}
+.course-summary-top{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;padding:16px 19px;background:#f5f6f8;border-bottom:1px solid #e4e7ec}
+.course-summary-top h3{font-size:20px;margin:5px 0 0;color:#29364b;font-weight:700;overflow-wrap:anywhere}
 .course-summary-top p{font-size:11px;color:#657187;margin:4px 0 0}
 .course-code{font-size:9px;letter-spacing:1px;color:#648c92;background:#edf7f5;padding:3px 7px;border-radius:4px}
 .course-summary-links{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:7px 12px}
@@ -93,7 +93,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #aab9ff;outline-offset:3p
 .student-grade-summary,.student-recent-submissions{grid-column:1/-1}
 .student-summary-link{color:inherit}
 .student-summary-link:hover,.student-summary-link:focus-visible{color:inherit;border-color:#8295d9;background:#f8faff}
-.metric-grid.student-grade-grid{grid-template-columns:repeat(3,minmax(0,1fr));margin:0;padding:0 24px 24px}
+.metric-grid.student-grade-grid{grid-template-columns:repeat(3,minmax(0,1fr));margin:0;padding:24px}
 .work-list{padding:0 24px 14px}
 .work-item{display:flex;align-items:center;gap:12px;min-height:65px;padding:12px 0;border-bottom:1px solid #f1f3f7;color:var(--ink)}
 .work-item:last-child{border-bottom:0}
@@ -303,7 +303,7 @@ h5{font-size:16px}
 .app-brand small{font-size:7px}
 .brand-mark{width:31px;height:34px}
 .metric-grid{grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:18px}
-.metric-grid.student-grade-grid,.metric-grid.teacher-tool-grid{gap:8px;padding:0 18px 18px}
+.metric-grid.student-grade-grid,.metric-grid.teacher-tool-grid{gap:8px;padding:18px}
 .metric-grid.teacher-tool-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .student-grade-grid .metric-card{display:flex;flex-direction:column;justify-content:space-between;padding:12px 9px}
 .metric-card{padding:15px 18px}
@@ -628,3 +628,35 @@ h1.assignment-title {
 .mg-form input:not([type=radio]),.mg-form select{display:block;width:100%;margin-top:8px;border:1px solid #cbd5e6;background:#fff;padding:10px 12px;border-radius:4px}
 .mg-form .errorlist{color:#ab2530;margin:0;padding-left:18px}
 @media(max-width:850px){.mg-grid{grid-template-columns:100%}.mg-stats{grid-template-columns:repeat(2,1fr);gap:10px}.mg-stats a{padding:15px}.mg-tabs{gap:12px}}
+
+/* Student and teacher home pages only. */
+.home-page{font-size:15px}
+.home-page .app-brand{font-size:18px}
+.home-page .nav-links a{font-size:14px}
+.home-page .nav-account .dropdown-item{font-size:15px}
+.home-page :is(.account-name,.logout-button,.btn,.heading-count,.work-state){font-size:13px}
+.home-page :is(.welcome-line,.course-summary-top p,.assignment-submit-main>p,
+  .assignment-submit-count span,.assignment-submit-count small,.course-empty-assignments){font-size:13px}
+.home-page :is(.app-footer,.work-item p,.course-detail-link,.status-pill,.panel-heading>a){font-size:12px}
+.home-page .course-code{font-size:11px;overflow-wrap:anywhere}
+.home-page :is(.work-item h3,.metric-label,.empty-state,.work-list nav){font-size:14px}
+.home-page .dashboard-hero-intro h1{font-size:clamp(29px,calc(3vw + 2px),41px)}
+.home-page .metric-card strong{font-size:32px}
+.home-page .panel-heading h2{font-size:17px}
+.student-dashboard .work-item h3{font-weight:400}
+.home-page .course-summary-top h3{font-size:22px}
+.home-page .assignment-title-line h4{font-size:16px}
+.home-page .assignment-submit-count strong{font-size:24px}
+@media(max-width:800px){
+  .home-page .app-brand{font-size:16px}
+  .home-page .metric-label{font-size:13px}
+  .home-page .metric-card strong{font-size:30px}
+  .home-page .nav-links a{padding-inline:10px}
+}
+@media(max-width:540px){
+  .home-page .app-footer{font-size:10px}
+  .home-page .account-name{font-size:12px}
+  .home-page .assignment-submit-count{flex-wrap:wrap}
+  .home-page .nav-links a{padding-inline:5px}
+  .home-page .student-grade-grid .metric-card{padding-inline:6px}
+}

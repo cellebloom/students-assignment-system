@@ -9,7 +9,22 @@ class Grade(models.Model):
         PUBLISHED = "published", "已发布"
         WITHDRAWN = "withdrawn", "已撤回"
 
-    version = models.OneToOneField("submissions.SubmissionVersion", on_delete=models.PROTECT, related_name="grade")
+    version = models.OneToOneField("submissions.SubmissionVersion", on_delete=models.PROTECT, related_name="grade", null=True, blank=True)
+    recipient = models.OneToOneField("assignments.AssignmentRecipient", on_delete=models.PROTECT,
+                                     related_name="missing_grade", null=True, blank=True)
+    makeup_until = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def owner(self):
+        return self.recipient if self.recipient_id else self.version.submission
+
+    @property
+    def grading_url(self):
+        from django.urls import reverse
+        if self.recipient_id:
+            return reverse("missing-grade", args=[self.recipient_id])
+        return reverse("grade-page", args=[self.version_id])
+
     graded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     score = models.DecimalField(max_digits=5, decimal_places=2)
     comment = models.TextField(blank=True)
@@ -21,6 +36,10 @@ class Grade(models.Model):
     class Meta:
         db_table = "grade"
         constraints = [
+            models.CheckConstraint(
+                check=Q(version__isnull=True, recipient__isnull=False) | Q(version__isnull=False, recipient__isnull=True),
+                name="grade_single_source",
+            ),
             models.CheckConstraint(check=Q(score__gte=0, score__lte=100), name="grade_score_range"),
             models.CheckConstraint(
                 check=Q(status="published", published_at__isnull=False) | Q(status__in=["draft", "withdrawn"], published_at__isnull=True),

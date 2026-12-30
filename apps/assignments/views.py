@@ -57,19 +57,22 @@ class AssignmentDetailPageView(LoginRequiredMixin, TemplateView):
             user = self.request.user
             submission = get_my_submission(user, assignment)
             context["latest_submission_version"] = submission.latest_version if submission else None
-            if context["latest_submission_version"]:
-                context["resubmit_due_at"] = resubmit_deadline(user, assignment)
+            context["resubmit_due_at"] = resubmit_deadline(user, assignment)
             context["submit_block_reason"] = submission_block_reason(user, assignment)
             context["can_submit"] = context["submit_block_reason"] is None
             context["accept_extensions"] = ",".join("." + ext for ext in assignment.extensions)
         elif active_tab == "results" and can_view_grades:
             context["published_grades"] = own_grades(self.request.user, assignment)
             context["my_reviews"] = own_decisions(self.request.user, assignment)
+        elif active_tab == "submissions" and can_manage_grades:
+            from django.utils import timezone
+            context["can_close_zero"] = assignment.status in ("closed", "published") and assignment.deadline <= timezone.now()
         elif active_tab == "appeals" and can_manage_grades:
+            from django.db.models import Q
             context["pending_review_appeals"] = ReviewAppeal.objects.filter(
                 decision__version__submission__assignment=assignment, resolved_at__isnull=True,
             ).select_related("decision__version__submission__student__profile")
             context["pending_appeals"] = Appeal.objects.filter(
-                grade__version__submission__assignment=assignment, resolved_at__isnull=True,
+                Q(grade__version__submission__assignment=assignment) | Q(grade__recipient__assignment=assignment), resolved_at__isnull=True,
             ).select_related("grade__version__submission__student__profile")
         return context

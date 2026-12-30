@@ -137,6 +137,7 @@ def list_submissions(user, assignment: Assignment):
             resubmitted_from=Subquery(earlier_resubmission.values("version__version_no")[:1]),
             grade_status=Subquery(grade.values("status")[:1]),
             grade_score=Subquery(grade.values("score")[:1]),
+            makeup_due=Subquery(grade.filter(makeup_until__gte=timezone.now()).values("makeup_until")[:1]),
             confirmed_review=Exists(decisions.filter(status="confirmed")),
             dismissed_review=Exists(decisions.filter(status="dismissed")),
             flagged_review=Exists(high_pairs),
@@ -160,7 +161,7 @@ def unsubmitted_recipients(assignment: Assignment):
     )
     return AssignmentRecipient.objects.filter(
         assignment=assignment, status=RecipientStatus.REQUIRED,
-    ).filter(~Exists(submitted)).select_related("student__profile").order_by("student__username", "pk")
+    ).filter(~Exists(submitted)).select_related("student__profile", "missing_grade", "assignment").order_by("student__username", "pk")
 
 
 def get_submission_or_404(submission_id: int) -> Submission:
@@ -448,7 +449,16 @@ def submit_version(*, user, assignment: Assignment, uploaded_file, request=None)
             if special_deadline:
                 is_late = False
 
-            AssignmentRecipient.objects.get_or_create(assignment=assignment, student=user)
+            recipient, _ = AssignmentRecipient.objects.get_or_create(assignment=assignment, student=user)
+            from apps.grading.models import Appeal, Grade
+            old_grade = Grade.objects.select_for_update().filter(recipient=recipient).first()
+            if old_grade:
+                old_grade.status = "withdrawn"
+                old_grade.published_at = old_grade.makeup_until = None
+                old_grade.save(update_fields=["status", "published_at", "makeup_until", "updated_at"])
+                Appeal.objects.filter(grade=old_grade, resolved_at__isnull=True).update(
+                    resolved_at=timezone.now(), reply="已收到提交，原未提交成绩已撤回，等待重新评分。",
+                )
             last_no = submission.versions.aggregate(Max("version_no"))["version_no__max"] or 0
             version_no = last_no + 1
             version = SubmissionVersion.objects.create(
@@ -583,6 +593,12 @@ def serialize_submission(submission: Submission | None) -> dict | None:
 def serialize_unsubmitted_recipient(recipient: AssignmentRecipient) -> dict:
     return {
         "submission_id": None,
+        "recipient_id": recipient.pk,
+        "can_grade": bool(recipient.assignment.deadline and recipient.assignment.deadline <= timezone.now()),
+        "grade_status": getattr(getattr(recipient, "missing_grade", None), "status", None),
+        "grade_score": str(recipient.missing_grade.score) if hasattr(recipient, "missing_grade") else None,
+        "makeup": bool(hasattr(recipient, "missing_grade") and recipient.missing_grade.makeup_until
+                       and recipient.missing_grade.makeup_until >= timezone.now()),
         "assignment_id": recipient.assignment_id,
         "student_id": recipient.student_id,
         "student_username": recipient.student.get_username(),
@@ -606,7 +622,9 @@ def serialize_teacher_submission(submission: Submission) -> dict:
         else "pending" if getattr(submission, "flagged_review", False)
         else "dismissed" if getattr(submission, "dismissed_review", False) else ""
     )
-    deadline = getattr(submission, "resubmit_due_at", None)
+    makeup = getattr(submission, "makeup_due", None)
+    data["makeup"] = bool(makeup)
+    deadline = makeup or getattr(submission, "resubmit_due_at", None)
     data["resubmit_deadline"] = deadline.isoformat() if deadline else None
     data["resubmitted_from"] = getattr(submission, "resubmitted_from", None)
     data["resubmission_status"] = ""

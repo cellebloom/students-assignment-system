@@ -14,5 +14,9 @@ class AppealForm(forms.Form):
 
 
 class ReplyForm(forms.Form):
+    decision = forms.ChoiceField(required=False, choices=[("keep", "维持原成绩"), ("adjust", "修改成绩"), ("makeup", "允许补交")])
+    new_score = forms.DecimalField(required=False, min_value=0, max_value=100, max_digits=5, decimal_places=2)
+    due = forms.DateTimeField(required=False)
+
     reply = forms.CharField(label="处理回复", max_length=2000,
                             widget=forms.Textarea(attrs={"class": "form-control", "rows": 3}))

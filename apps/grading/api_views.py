@@ -16,7 +16,7 @@ class GradeInput(serializers.Serializer):
 def serialize_grade(grade):
     if grade is None:
         return {}
-    return {"id": grade.pk, "version_id": grade.version_id, "version_no": grade.version.version_no,
+    return {"id": grade.pk, "version_id": grade.version_id, "version_no": grade.version.version_no if grade.version_id else None,
             "score": str(grade.score), "comment": grade.comment, "status": grade.status,
             "published_at": grade.published_at.isoformat() if grade.published_at else None}
 

@@ -8,7 +8,7 @@
   <div class="panel-heading">
     <span class="count-label">{{ log_page.paginator.count }} 条记录</span>
     <form method="get" class="search-form">
-      <input class="form-control" type="search" enterkeyhint="search" name="q" value="{{ search_query }}" placeholder="搜索动作/对象/账号" aria-label="搜索日志">
+      <input class="form-control" type="search" enterkeyhint="search" name="q" value="{{ search_query }}" placeholder="课程名、课程号、动作或账号" aria-label="搜索日志">
       <select class="form-select" name="action" aria-label="按动作筛选" style="max-width:150px">
         <option value="">全部动作</option>
         {% for value, label in action_options %}<option value="{{ value }}"{% if value == action_filter %} selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -30,7 +30,12 @@
           <td>{{ row.target_type }}</td>
           <td>{{ row.target_id }}</td>
           <td>{{ row.ip_address|default:"-" }}</td>
-          <td class="small text-muted">{{ row.detail }}</td>
+          <td>
+            {% if row.course_name or row.course_info %}
+              <strong>{{ row.course_name }}</strong>
+              <small class="d-block text-muted">{{ row.course_info }}</small>
+            {% else %}<span class="small text-muted">{{ row.detail }}</span>{% endif %}
+          </td>
         </tr>
         {% empty %}
         <tr><td colspan="7" class="text-muted p-3">暂无符合条件日志</td></tr>

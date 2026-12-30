@@ -53,7 +53,11 @@ class Assignment(models.Model):
     attachment = models.FileField("作业附件", upload_to=assignment_attachment_path, blank=True, default="", max_length=255)
     attachment_name = models.CharField("附件原文件名", max_length=255, blank=True, default="")
     attachment_size = models.PositiveIntegerField("附件大小（字节）", default=0)
-    deadline = models.DateTimeField("截止时间", db_index=True)
+    deadline = models.DateTimeField("截止时间", db_index=True, null=True, blank=True)
+    original_assignment = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="copies",
+        verbose_name="最初来源作业",
+    )
     allow_resubmit = models.BooleanField("是否允许重交", default=True)
     exact_match_treatment = models.CharField(
         "全文相同自动处理", max_length=12, choices=ExactMatchTreatment.choices, blank=True, default=""
@@ -80,6 +84,11 @@ class Assignment(models.Model):
         verbose_name = "作业"
         verbose_name_plural = "作业"
         ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(check=models.Q(status="draft") | models.Q(deadline__isnull=False),
+                                   name="assignment_deadline_after_draft"),
+            models.UniqueConstraint(fields=["course", "original_assignment"], name="assignment_one_copy_per_course"),
+        ]
         indexes = [
             models.Index(fields=["course", "status"], name="idx_assignment_course_status"),
             models.Index(fields=["deadline"], name="idx_assignment_deadline"),

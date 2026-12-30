@@ -4,8 +4,10 @@
 <a href="{% url 'assignment-detail' assignment.pk %}?tab=submissions">← 返回作业详情</a>
 <div class="card mt-3 mb-3"><div class="card-body">
   <h4>作业批改 · {{ student_name }}</h4>
+  {% if version %}
   <p>{{ assignment.title }} · 版本 v{{ version.version_no }} · {{ version.submitted_at|date:"Y-m-d H:i" }}</p>
   <p><a class="btn btn-outline-primary" href="{% url 'api-version-download' version.pk %}">下载 {{ version.original_name }}</a></p>
+  {% else %}<p>{{ assignment.title }} · 未提交</p>{% endif %}
   <p>成绩状态：{% if grade %}{{ grade.get_status_display }}{% else %}尚未批改{% endif %}</p>
   {% if error %}<div class="alert alert-warning">{{ error }}</div>{% endif %}
   {% if grade.status == 'published' %}
@@ -33,7 +35,14 @@
     <p><strong>已处理</strong> · {{ appeal.resolved_at|date:"Y-m-d H:i" }}</p><p>{{ appeal.reply|linebreaksbr }}</p>
     {% else %}
     <form method="post">{% csrf_token %}<input type="hidden" name="appeal_id" value="{{ appeal.pk }}">
-      {{ reply_form.as_p }}<button class="btn btn-primary" name="action" value="resolve">提交处理回复</button>
+      <label class="mb-2">处理方式
+        <select name="decision" class="form-select" onchange="this.form.elements.new_score.parentElement.hidden=this.value!=='adjust';this.form.elements.due.parentElement.hidden=this.value!=='makeup'">
+          <option value="keep">维持原成绩</option><option value="adjust">修改成绩</option><option value="makeup">允许补交</option>
+        </select>
+      </label>
+      <label hidden>新成绩<input class="form-control" name="new_score" type="number" min="0" max="100" step="0.01"></label>
+      <label hidden>补交截止时间（北京时间）<input class="form-control" name="due" type="datetime-local"></label>
+      <p>{{ reply_form.reply.label_tag }}{{ reply_form.reply }}</p><button class="btn btn-primary" name="action" value="resolve">提交处理回复</button>
     </form>
     {% endif %}
   </section>

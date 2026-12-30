@@ -48,7 +48,7 @@ class CourseCreateTests(TestCase):
         course_id = response.json()["data"]["id"]
         log = OperationLog.objects.get(action="course.create", target_id=str(course_id))
         self.assertEqual(log.user_id, self.teacher.pk)
-        self.assertEqual(log.detail, {"code": "CS-2026-02"})
+        self.assertEqual(log.detail, self.payload())
 
     def test_student_cannot_create_course(self):
         self.client.force_authenticate(self.student)

@@ -11,6 +11,7 @@ from django.shortcuts import redirect
 from django.views.generic import TemplateView
 
 from apps.accounts.models import UserRole
+from apps.assignments.copying import copy_assignments, copy_options
 from apps.accounts.services import get_display_name, get_role
 from config.api import BusinessError, NotFoundError, PermissionError
 
@@ -78,6 +79,9 @@ class CourseDetailPageView(LoginRequiredMixin, TemplateView):
             context["pending_join_requests"] = Paginator(requests, 20).get_page(
                 self.request.GET.get("application_page"),
             )
+        if context["can_delete_course"] and course.status == CourseStatus.ACTIVE:
+            context["can_copy_assignments"] = True
+            context["copy_options"] = copy_options(course)
         if context["is_teacher"]:
             context["course_offerings"] = sorted(
                 [course, *related_courses(course)], key=lambda item: semester_order(item.semester) or 0, reverse=True,
@@ -86,6 +90,19 @@ class CourseDetailPageView(LoginRequiredMixin, TemplateView):
 
 
     def post(self, request, course_id):
+        if request.POST.get("action") == "copy-assignments":
+            values = request.POST.getlist("source")
+            if any(not value.isascii() or not value.isdecimal() or len(value) > 18 for value in values):
+                return HttpResponseBadRequest("来源作业编号无效")
+            try:
+                drafts = copy_assignments(request.user, course_id, [int(value) for value in values])
+            except PermissionError as exc:
+                raise PermissionDenied from exc
+            except BusinessError as exc:
+                messages.error(request, exc.message)
+            else:
+                messages.success(request, f"已复制 {len(drafts)} 份草稿，请分别设置截止时间后发布。")
+            return redirect("course-detail", course_id=course_id)
         application_id = request.POST.get("application_id", "")
         decision = request.POST.get("decision")
         if not application_id.isascii() or not application_id.isdecimal() or len(application_id) > 18:

@@ -6,9 +6,9 @@
   <meta name="csrf-token" content="{{ csrf_token }}">
   <title>{% block title %}作业提交与查重系统{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=management-2">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=dashboard-6">
 </head>
-<body class="{% if not user.is_authenticated %}login-page{% endif %}">
+<body class="{% if not user.is_authenticated %}login-page{% else %}{% block body_class %}{% endblock %}{% endif %}">
 <header class="site-header">
   <nav class="app-nav shell" aria-label="主导航">
     <a class="app-brand" href="{% url 'dashboard' %}"><span class="brand-mark" aria-hidden="true">▤</span><span>作业管理系统</span></a>

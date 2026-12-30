@@ -60,7 +60,7 @@ class AssignmentSubmissionUploadView(APIView):
         if get_role(request.user) != "teacher" or assignment.course.teacher_id != request.user.pk:
             for row in rows:
                 for field in ("grade_status", "grade_score", "review_status", "pending_appeal",
-                              "resubmission_status", "resubmit_deadline", "resubmitted_from"):
+                              "resubmission_status", "resubmit_deadline", "resubmitted_from", "makeup", "recipient_id", "can_grade"):
                     row.pop(field, None)
         return paginator.get_paginated_response(rows)
 

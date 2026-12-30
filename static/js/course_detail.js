@@ -7,7 +7,6 @@
   var statusText = { draft: '草稿', published: '已发布', closed: '已关闭', archived: '已归档' };
   var lateText = { reject: '截止后拒绝', mark_late: '标记迟交', allow: '允许' };
 
-  var assignmentToPublish = null;
   var exactMatchLabels = { zero: '自动记零分', resubmit: '自动要求重交' };
 
   function loadAssignments() {
@@ -21,17 +20,20 @@
         var html = rows.map(function (item) {
           var detailUrl = '/assignments/' + item.id + '/';
           var availability = item.availability_label || statusText[item.status] || item.status;
-          var availabilityTone = availability === '已截止' ? 'red' : 'muted';
-          var actions = '<a class="btn btn-sm btn-outline-primary" href="' + detailUrl + '">查看</a>';
-          if (isTeacher && item.status === 'draft') {
+          var availabilityTone = item.status === 'draft' ? 'amber' : availability === '已截止' ? 'red' : 'muted';
+          var canEdit = isTeacher && item.status === 'draft';
+          var actionUrl = canEdit ? detailUrl + '#edit' : detailUrl;
+          var actions = '<a class="btn btn-sm btn-outline-primary" href="' + actionUrl + '">' +
+            (canEdit ? '编辑作业' : '查看') + '</a>';
+          if (canEdit) {
             actions += ' <button class="btn btn-sm btn-outline-success btn-publish" data-id="' + item.id +
-              '" data-treatment="' + Api.escape(item.exact_match_treatment || '') + '">发布</button>';
+              '" data-deadline="' + (item.deadline || '') + '" data-treatment="' + Api.escape(item.exact_match_treatment || '') + '">发布</button>';
           }
           return '<tr class="assignment-row position-relative">' +
             '<td><a class="assignment-title stretched-link" href="' + detailUrl + '">' + Api.escape(item.title) + '</a>' +
               (isTeacher && exactMatchLabels[item.exact_match_treatment] ?
                 '<div class="small text-muted">全文相同时' + exactMatchLabels[item.exact_match_treatment] + '</div>' : '') + '</td>' +
-            '<td>' + Api.escape(Api.formatDateTime(item.deadline, false)) + '</td>' +
+            '<td>' + (item.deadline ? Api.escape(Api.formatDateTime(item.deadline, false)) : '待设置') + '</td>' +
             '<td><span class="status-pill ' + availabilityTone + '">' + Api.escape(availability) + '</span></td>' +
             '<td>' + Api.escape(lateText[item.late_policy] || item.late_policy) + '</td>' +
             '<td class="text-end">' + actions + '</td>' +
@@ -83,37 +85,33 @@
     loadAssignments();
     if (!isTeacher) return;
     loadMembers();
+    var copyItems = $('#copy-form input[name=source]');
+    function refreshCopyForm() {
+      var selected = copyItems.filter(':checked');
+      var families = new Set(selected.map(function () { return this.dataset.family; }).get());
+      copyItems.each(function () {
+        this.disabled = !!this.dataset.copied || (!this.checked && families.has(this.dataset.family));
+      });
+      $('#copy-confirm').prop('disabled', !selected.length || selected.length > 50)
+        .text('复制为草稿（' + selected.length + '）');
+    }
+    copyItems.on('change', refreshCopyForm);
+    $('#copy-term').on('change', function () {
+      var term = this.value;
+      $('#copy-form .copy-term-heading').prop('hidden', !!term);
+      $('#copy-form tbody[data-term]').each(function () {
+        this.hidden = !!term && this.dataset.term !== term;
+        if (this.hidden) $(this).find('input').prop('checked', false);
+      });
+      refreshCopyForm();
+    }).trigger('change');
+    $('#copy-form').on('submit', function () { $('#copy-confirm').prop('disabled', true).text('正在复制…'); });
     $('#member-prev').on('click', function () { loadMembers(memberPage - 1); });
     $('#member-next').on('click', function () { loadMembers(memberPage + 1); });
 
-    $(document).on('click', '.btn-publish', function () {
-      assignmentToPublish = $(this).data('id');
-      var treatment = $(this).data('treatment') || '';
-      $('#publish-assignment-title').text('发布作业 · ' + $(this).closest('tr').find('.assignment-title').text());
-      $('#new-exact-match-treatment').val(treatment);
-      $('#new-exact-match').prop('checked', Boolean(treatment)).trigger('change');
-      Api.hideAlert('#publish-assignment-error');
-      $('#publish-assignment-modal').modal('show');
-    });
-
-    $('#publish-assignment-form').on('submit', function (event) {
-      event.preventDefault();
-      Api.hideAlert('#publish-assignment-error');
-      var automatic = $('#new-exact-match').is(':checked');
-      var treatment = automatic ? $('#new-exact-match-treatment').val() : '';
-      if (automatic && !treatment) {
-        Api.showAlert('#publish-assignment-error', '请选择自动处理方式');
-        return;
-      }
-      $('#btn-confirm-publish').prop('disabled', true);
-      Api.post('/api/v1/assignments/' + assignmentToPublish + '/publish/', { confirm: true, exact_match_treatment: treatment })
-        .then(function (data) {
-          $('#publish-assignment-modal').modal('hide');
-          Api.showAlert('#assignment-alert', '发布成功，应交人数 ' + data.recipient_count, 'success');
-          loadAssignments();
-        })
-        .catch(function (err) { Api.showAlert('#publish-assignment-error', err.message); })
-        .always(function () { $('#btn-confirm-publish').prop('disabled', false); });
+    $(document).on('assignment:published', function (event, data) {
+      Api.showAlert('#assignment-alert', '发布成功，应交人数 ' + data.recipient_count, 'success');
+      loadAssignments();
     });
 
     $(document).on('click', '.btn-remove-member', function () {
@@ -144,10 +142,6 @@
     $('#btn-new-assignment').on('click', function () {
       Api.hideAlert('#assignment-form-error');
       $('#assignment-modal').modal('show');
-    });
-
-    $('#new-exact-match').on('change', function () {
-      $('#new-exact-match-options').toggleClass('d-none', !this.checked);
     });
 
     $('#btn-save-assignment').on('click', function () {

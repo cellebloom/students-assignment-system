@@ -10,4 +10,15 @@
     <span class="activity-arrow" aria-hidden="true">›</span>
   </a>
   {% empty %}<div class="empty-state">{{ empty_text }}</div>{% endfor %}
+  {% if page.has_other_pages %}
+  <nav class="d-flex align-items-center justify-content-center gap-3 pt-3 small" aria-label="{{ title }}分页">
+    {% if page.has_previous %}
+    <a href="?{{ key }}_page={{ page.previous_page_number }}&amp;{{ other_key }}_page={{ other.number }}#{{ key }}-work">上一页</a>
+    {% else %}<span class="text-muted" aria-disabled="true">上一页</span>{% endif %}
+    <span>第 {{ page.number }} / {{ page.paginator.num_pages }} 页</span>
+    {% if page.has_next %}
+    <a href="?{{ key }}_page={{ page.next_page_number }}&amp;{{ other_key }}_page={{ other.number }}#{{ key }}-work">下一页</a>
+    {% else %}<span class="text-muted" aria-disabled="true">下一页</span>{% endif %}
+  </nav>
+  {% endif %}
 </div>

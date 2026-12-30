@@ -4,12 +4,15 @@ from __future__ import annotations
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import CharField, Q
+from django.db.models.functions import Cast
 from django.utils import timezone
 from django.views.generic import TemplateView
 
 from apps.accounts.models import UserRole
 from apps.accounts.services import get_display_name, get_role
+
+from apps.courses.models import Course
 
 from .models import OperationLog
 
@@ -28,9 +31,12 @@ ACTION_LABELS = {
     "member.remove": "移出成员",
     "member.restore": "恢复成员",
     "assignment.create": "新建作业",
+    "assignment.copy": "复制往年作业",
     "assignment.update": "修改作业",
     "assignment.publish": "发布作业",
     "assignment.close": "关闭作业",
+    "assignment.close_zero": "关闭提交并将未交作业记零分",
+    "assignment.reopen": "重新开放作业提交",
     "submission.create_version": "上传提交版本",
     "grade.save": "保存成绩",
     "grade.publish": "发布成绩",
@@ -41,6 +47,21 @@ ACTION_LABELS = {
     "user.create": "创建账号",
     "user.update": "修改账号",
 }
+
+
+def attach_course_details(rows):
+    """Use creation snapshots first. Resolve older code-only entries in one query."""
+    entries = [row for row in rows if row.action == "course.create" and row.target_type == "course"]
+    ids = {int(row.target_id) for row in entries
+           if not (row.detail or {}).get("name") and row.target_id.isdecimal() and len(row.target_id) <= 18}
+    courses = {str(pk): c for pk, c in Course.objects.in_bulk(ids).items()}
+    for row in entries:
+        detail = row.detail or {}
+        course = courses.get(row.target_id)
+        row.course_name = detail.get("name") or (course.name if course else "")
+        code = detail.get("code") or (course.code if course else "")
+        semester = detail.get("semester") or (course.semester if course else "")
+        row.course_info = " · ".join(value for value in (code, semester) if value)
 
 
 class AuditLogPageView(LoginRequiredMixin, TemplateView):
@@ -57,9 +78,16 @@ class AuditLogPageView(LoginRequiredMixin, TemplateView):
         queryset = OperationLog.objects.select_related("user", "user__profile").order_by("-created_at", "-id")
         query = self.request.GET.get("q", "").strip()[:200]
         if query:
+            matching_ids = Course.objects.filter(name__icontains=query).order_by().annotate(
+                log_id=Cast("pk", CharField()),
+            ).values("log_id")
             queryset = queryset.filter(
                 Q(action__icontains=query) | Q(target_type__icontains=query) | Q(target_id=query)
                 | Q(user__username__icontains=query)
+                | (Q(action="course.create", target_type="course") & (
+                    Q(detail__name__icontains=query) | Q(detail__code__icontains=query)
+                    | (Q(detail__name__isnull=True) & Q(target_id__in=matching_ids))
+                ))
             )
         action = self.request.GET.get("action", "").strip()
         if action:
@@ -72,6 +100,7 @@ class AuditLogPageView(LoginRequiredMixin, TemplateView):
             queryset = queryset.filter(created_at__date__lte=date_to)
         page = Paginator(queryset, 20).get_page(self.request.GET.get("page"))
         rows = list(page.object_list)
+        attach_course_details(rows)
         for row in rows:
             row.actor_name = get_display_name(row.user) if row.user else "系统/未知"
             row.actor_username = row.user.get_username() if row.user else ""

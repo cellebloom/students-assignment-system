@@ -99,7 +99,10 @@ def create_course(*, actor, code: str, name: str, semester: str, join_policy: st
         raise BusinessError("该学期已存在相同课程代码", ErrorCode.VALIDATION_ERROR, fields={"code": ["同一学期内课程代码必须唯一"]})
     with transaction.atomic():
         course = Course.objects.create(code=code, name=name, semester=semester, teacher=actor, join_policy=join_policy)
-        log_operation(actor, action="course.create", target_type="course", target_id=course.pk, detail={"code": code})
+        log_operation(
+            actor, action="course.create", target_type="course", target_id=course.pk,
+            detail={"code": course.code, "name": course.name, "semester": course.semester},
+        )
     return course
 
 

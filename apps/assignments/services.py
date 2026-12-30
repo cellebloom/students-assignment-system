@@ -181,7 +181,8 @@ def _update_assignment(*, actor, assignment: Assignment, payload: dict) -> Assig
     return assignment
 
 
-def publish_assignment(*, actor, assignment: Assignment, exact_match_treatment: str | None = None) -> dict:
+def publish_assignment(*, actor, assignment: Assignment, exact_match_treatment: str | None = None,
+                       deadline=None) -> dict:
     """Publish a draft and record the initial recipient roster (05 §4.2, AI-08)."""
     ensure_course_teacher(actor, assignment.course)
 
@@ -194,6 +195,10 @@ def publish_assignment(*, actor, assignment: Assignment, exact_match_treatment: 
             raise BusinessError(
                 "只有草稿状态的作业可以发布", ErrorCode.INVALID_ASSIGNMENT_STATE, fields={"status": [assignment.status]}
             )
+        if deadline is not None:
+            assignment.deadline = deadline
+        if assignment.deadline is None:
+            raise BusinessError("请先设置截止时间再发布", ErrorCode.INVALID_DEADLINE)
         if assignment.deadline <= timezone.now():
             raise BusinessError("截止时间已过，无法发布", ErrorCode.INVALID_DEADLINE, fields={"deadline": ["必须晚于发布时间"]})
         student_ids = [member.user_id for member in active_students(assignment.course)]
@@ -207,7 +212,7 @@ def publish_assignment(*, actor, assignment: Assignment, exact_match_treatment: 
         assignment.status = AssignmentStatus.PUBLISHED
         if exact_match_treatment is not None:
             assignment.exact_match_treatment = exact_match_treatment
-        assignment.save(update_fields=["status", "exact_match_treatment", "updated_at"])
+        assignment.save(update_fields=["status", "deadline", "exact_match_treatment", "updated_at"])
         log_operation(
             actor,
             action="assignment.publish",

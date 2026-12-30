@@ -15,7 +15,7 @@ from django.views.generic import TemplateView
 
 from apps.audit.models import OperationLog
 from apps.audit.services import log_operation
-from apps.audit.views import ACTION_LABELS
+from apps.audit.views import ACTION_LABELS, attach_course_details
 from apps.courses.models import Course, CourseStatus, SemesterSetting
 from apps.courses.semesters import current_semester, is_valid_semester, semester_order
 from apps.submissions.models import SubmissionVersion
@@ -41,6 +41,7 @@ def dashboard_context():
     courses = Course.objects.all()
     term = current_semester()
     logs = OperationLog.objects.select_related("user__profile").order_by("-created_at", "-pk")[:7]
+    attach_course_details(logs)
     for entry in logs:
         entry.actor = get_display_name(entry.user) if entry.user else "系统"
         entry.label = ACTION_LABELS.get(entry.action, entry.action)

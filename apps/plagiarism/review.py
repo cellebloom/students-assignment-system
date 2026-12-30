@@ -229,7 +229,12 @@ def resubmission_decisions():
 
 
 def resubmit_deadline(user, assignment):
-    return (resubmission_decisions().filter(
+    from apps.grading.services import active_makeups
+    makeup = active_makeups().filter(
+        models.Q(recipient__student=user, recipient__assignment=assignment) |
+        models.Q(version__submission__student=user, version__submission__assignment=assignment)
+    ).values_list("makeup_until", flat=True).first()
+    return makeup or (resubmission_decisions().filter(
         version__submission__student=user, version__submission__assignment=assignment,
         version__version_no=models.F("version__submission__latest_version_no"),
         resubmit_deadline__gte=timezone.now(),

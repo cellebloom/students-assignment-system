@@ -63,6 +63,7 @@ class AssignmentPublishView(APIView):
         serializer.is_valid(raise_exception=True)
         result = publish_assignment(
             actor=request.user, assignment=assignment,
+            deadline=serializer.validated_data.get("deadline"),
             exact_match_treatment=serializer.validated_data.get("exact_match_treatment"),
         )
         return success_response(result, request=request)

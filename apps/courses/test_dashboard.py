@@ -35,7 +35,7 @@ class DashboardTests(TestCase):
         self.assertEqual([row["course"] for row in rows], [due, self.course, empty])
         page = self.client.get("/assignments/")
         self.assertContains(page, '<span class="status-pill blue">已发布</span>', html=True)
-        self.assertContains(page, '<span class="status-pill muted">草稿</span>', html=True)
+        self.assertContains(page, '<span class="status-pill amber">草稿</span>', html=True)
         self.assertContains(page, '<span class="status-pill amber">待批改</span>', html=True)
 
     def test_login_required(self):
@@ -95,7 +95,10 @@ class DashboardTests(TestCase):
         self.assertNotContains(response, "学习入口")
         self.assertNotContains(response, "继续学习")
         self.assertContains(response, "近期截止")
-        for status in ("graded", "submitted", "todo"):
+        self.assertEqual(response.context["student_unsubmitted_count"], 1)
+        self.assertEqual(response.context["student_resubmit_count"], 0)
+        self.assertNotContains(response, "已提交待公布成绩")
+        for status in ("pending", "resubmit", "graded", "todo"):
             self.assertContains(response, f"/assignments/?status={status}")
         self.assertNotContains(response, "查看课程与成员")
         Submission.objects.create(assignment=self.published, student=self.student, latest_version_no=1, status="submitted")
@@ -123,7 +126,31 @@ class DashboardTests(TestCase):
         self.assertEqual(home.context["student_upcoming_assignments"], [self.published])
         self.assertNotContains(home, "已截止仍可迟交")
         todo = self.client.get("/assignments/", {"status": "todo"})
+        self.assertEqual(todo.context["assignment_pending_count"], 2)
         self.assertCountEqual(list(todo.context["assignment_page"]), [self.published, later])
+
+    def test_student_home_paginates_each_work_list_independently(self):
+        self.client.force_login(self.student)
+        def add_work(i):
+            return Assignment.objects.create(
+                course=self.course, created_by=self.teacher, title=f"练习{i}", status="published",
+                deadline=self.published.deadline + timedelta(hours=i),
+            )
+
+        work = [self.published] + [add_work(i) for i in range(1, 5)]
+        first = self.client.get("/home/")
+        self.assertNotContains(first, "待完成作业分页")
+        self.assertNotContains(first, "近期截止分页")
+        work.extend(add_work(i) for i in range(5, 11))
+        page = self.client.get("/home/", {"pending_page": 2})
+        self.assertEqual(page.context["pending_count"], 11)
+        self.assertEqual(page.context["student_pending_assignments"], work[5:10])
+        self.assertEqual(page.context["student_upcoming_assignments"], work[:5])
+        self.assertContains(page, "?upcoming_page=2&amp;pending_page=2#upcoming-work")
+        last = self.client.get("/home/", {"pending_page": 2, "upcoming_page": 3})
+        self.assertEqual(last.context["student_pending_assignments"], work[5:10])
+        self.assertEqual(last.context["student_upcoming_assignments"], work[10:])
+        self.assertContains(last, "?pending_page=1&amp;upcoming_page=3#pending-work")
 
     def test_teacher_submission_counts_are_separated_by_course(self):
         AssignmentRecipient.objects.create(assignment=self.published, student=self.student)
@@ -216,7 +243,7 @@ class DashboardTests(TestCase):
         self.assertEqual(labels[self.published.pk], ("pending", "green"))
         self.assertEqual(labels[late.pk], ("late", "red"))
         self.assertEqual(labels[overdue.pk], ("overdue", "muted"))
-        self.assertEqual(page.context["assignment_pending_count"], 2)
+        self.assertEqual(page.context["assignment_pending_count"], 1)
         filtered = self.client.get("/assignments/", {"status": "late"})
         self.assertEqual(list(filtered.context["assignment_page"]), [late])
 
@@ -309,7 +336,7 @@ class DashboardTests(TestCase):
         self.assertEqual(list(self.client.get("/home/tasks/pending-grades/").context["task_page"]), [])
         graded_list = self.client.get("/assignments/", {"status": "graded"})
         self.assertEqual(list(graded_list.context["assignment_page"]), [self.published])
-        self.assertContains(graded_list, '<span class="status-pill teal">已批改</span>', html=True)
+        self.assertContains(graded_list, '<span class="status-pill muted">已批改</span>', html=True)
         SubmissionVersion.objects.create(
             submission=other_sub, version_no=2, original_name="updated.txt", file_path="updated.txt",
             file_size=1, sha256="c" * 64, submitted_at=timezone.now(),
@@ -328,6 +355,13 @@ class DashboardTests(TestCase):
         decision.resubmit_deadline = timezone.now() + timedelta(days=2)
         decision.save(update_fields=["status", "resubmit_deadline"])
         student_home = self.client.get("/home/")
+        self.assertEqual(student_home.context["student_unsubmitted_count"], 0)
+        self.assertEqual(student_home.context["student_resubmit_count"], 1)
+        self.assertEqual(student_home.context["student_published_grade_count"], 0)
+        self.assertEqual(student_home.context["pending_count"], 1)
+        for status, expected in (("pending", []), ("resubmit", [self.published]), ("graded", [])):
+            page = self.client.get("/assignments/", {"status": status})
+            self.assertEqual(list(page.context["assignment_page"]), expected)
         self.assertContains(student_home, "我的申诉")
         self.assertNotContains(student_home, "申诉处理")
         other_grade = Grade.objects.get(version=other_version)

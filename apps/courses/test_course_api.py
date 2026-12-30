@@ -455,7 +455,7 @@ class CourseAuditTests(BaseCourseTestCase):
         log = OperationLog.objects.get(action="course.create", target_id=str(course_id))
         self.assertEqual(log.user_id, self.teacher.pk)
         self.assertEqual(log.target_type, "course")
-        self.assertEqual(log.detail, {"code": "AUDIT-1"})
+        self.assertEqual(log.detail, {"code": "AUDIT-1", "name": "审计课程", "semester": "2026秋"})
 
     def test_rejected_creation_writes_no_log(self):
         self.client.force_authenticate(self.teacher)

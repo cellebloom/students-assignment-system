@@ -6,7 +6,7 @@
 {% if error %}<div class="alert alert-warning">{{ error }}</div>{% endif %}
 {% for grade in grades %}
 <div class="card mb-3"><div class="card-body">
-  <h5>版本 v{{ grade.version.version_no }} · {{ grade.version.original_name }}</h5>
+  <h5>{% if grade.version_id %}版本 v{{ grade.version.version_no }} · {{ grade.version.original_name }}{% else %}未提交{% endif %}</h5>
   <p class="fs-4">{{ grade.score }} / 100</p>
   <p>{{ grade.comment|default:"暂无评语"|linebreaksbr }}</p>
   <p class="text-muted">发布时间：{{ grade.published_at|date:"Y-m-d H:i" }}</p>

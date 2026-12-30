@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}首页 · 作业管理系统{% endblock %}
+{% block body_class %}home-page{% endblock %}
 {% block content %}
 <div class="role-dashboard {% if is_teacher %}teacher-dashboard{% else %}student-dashboard{% endif %}">
   <div class="welcome-line"><span>你好，{{ display_name }}</span><span>{% now "Y年m月d日" %} · 北京时间</span></div>
@@ -22,8 +23,7 @@
   </section>
 
   {% if is_teacher %}
-  <section class="panel mb-4">
-    <div class="panel-heading"><h2>教学工具</h2></div>
+  <section class="panel mb-4" aria-label="教学任务">
     <div class="metric-grid teacher-tool-grid">
       {% for card in teacher_task_cards %}
         {% if is_admin %}<div class="metric-card">{% else %}
@@ -76,24 +76,23 @@
   </div>
   {% else %}
   <div class="student-home-grid">
-    <section class="panel student-grade-summary">
-      <div class="panel-heading"><h2>成绩汇总</h2></div>
+    <section class="panel student-grade-summary" aria-label="作业进度">
       <div class="metric-grid student-grade-grid">
-        <a class="metric-card student-summary-link" href="{% url 'assignment-list' %}?status=graded"><div class="metric-label">已发布成绩的作业</div><strong>{{ student_published_grade_count }}</strong></a>
-        <a class="metric-card student-summary-link" href="{% url 'assignment-list' %}?status=submitted"><div class="metric-label">已提交待公布成绩</div><strong>{{ student_awaiting_grade_count }}</strong></a>
-        <a class="metric-card student-summary-link" href="{% url 'assignment-list' %}?status=todo"><div class="metric-label">待完成作业</div><strong>{{ pending_count }}</strong></a>
+        <a class="metric-card student-summary-link" href="{% url 'assignment-list' %}?status=pending"><div class="metric-label">待提交作业</div><strong>{{ student_unsubmitted_count }}</strong></a>
+        <a class="metric-card student-summary-link" href="{% url 'assignment-list' %}?status=resubmit"><div class="metric-label">需要重新提交</div><strong>{{ student_resubmit_count }}</strong></a>
+        <a class="metric-card student-summary-link" href="{% url 'assignment-list' %}?status=graded"><div class="metric-label">成绩已发布</div><strong>{{ student_published_grade_count }}</strong></a>
       </div>
     </section>
-    <section class="panel pending-panel">
+    <section id="pending-work" class="panel pending-panel">
       <div class="panel-heading">
         <h2>待完成作业 <span class="heading-count">{{ pending_count }}</span></h2>
         <a href="{% url 'assignment-list' %}?status=todo">查看全部 ↗</a>
       </div>
-      {% include "courses/student_work_list.html" with assignments=student_pending_assignments empty_text="当前没有待完成作业" only %}
+      {% include "courses/student_work_list.html" with assignments=student_pending_assignments page=pending_page other=upcoming_page key="pending" other_key="upcoming" title="待完成作业" empty_text="当前没有待完成作业" only %}
     </section>
-    <section class="panel">
+    <section id="upcoming-work" class="panel">
       <div class="panel-heading"><h2>近期截止</h2></div>
-      {% include "courses/student_work_list.html" with assignments=student_upcoming_assignments show_attention=True empty_text="未来 7 天暂无待交作业" only %}
+      {% include "courses/student_work_list.html" with assignments=student_upcoming_assignments page=upcoming_page other=pending_page key="upcoming" other_key="pending" title="近期截止" show_attention=True empty_text="未来 7 天暂无待交作业" only %}
     </section>
     <section class="panel student-recent-submissions">
       <div class="panel-heading"><h2>最近提交记录</h2><a href="{% url 'assignment-list' %}">本学期作业 ↗</a></div>

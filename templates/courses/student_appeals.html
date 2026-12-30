@@ -20,7 +20,7 @@
       <tbody>
         {% for row in appeal_rows %}
         <tr class="assignment-row position-relative">
-          <td>{{ row.assignment.title }} <span class="text-muted">v{{ row.version.version_no }}</span></td>
+          <td>{{ row.assignment.title }} <span class="text-muted">{% if row.version %}v{{ row.version.version_no }}{% else %}未提交{% endif %}</span></td>
           <td>{{ row.assignment.course.name }} · {{ row.assignment.course.semester }}</td>
           <td>{{ row.type_label }}</td>
           <td>{{ row.appeal.created_at|date:"Y-m-d H:i" }}</td>

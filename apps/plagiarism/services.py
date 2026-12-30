@@ -262,10 +262,18 @@ def historical_versions(assignment, history_range=PlagiarismTask.HistoryRange.AL
             submission__assignment=assignment, is_valid=True, version_no=F("submission__latest_version_no")
         ).values_list("submission__student_id", flat=True)
     )
+    root_id = assignment.original_assignment_id or assignment.pk
+    match = Q(submission__assignment_id=root_id) | Q(submission__assignment__original_assignment_id=root_id)
+    # Older, manually created offerings have only the original title as a link.
+    if assignment.original_assignment_id:
+        match |= Q(submission__assignment__title__iexact=assignment.original_assignment.title,
+                   submission__assignment__original_assignment__isnull=True)
+    else:
+        match |= Q(submission__assignment__title__iexact=assignment.title)
     candidates = (
         SubmissionVersion.objects.filter(
+            match,
             submission__assignment__course_id__in=selected_courses,
-            submission__assignment__title__iexact=assignment.title,
             submission__assignment__status__in=["published", "closed"],
             is_valid=True,
             version_no=F("submission__latest_version_no"),

@@ -13,11 +13,11 @@ from django.utils import timezone
 from django.views.generic import TemplateView
 
 from apps.accounts.services import get_display_name, get_role
-from apps.assignments.models import Assignment, AssignmentStatus, LatePolicy
+from apps.assignments.models import Assignment, AssignmentRecipient, AssignmentStatus, LatePolicy
 from apps.submissions.models import Submission
 from apps.submissions.services import assignment_submission_counts, latest_valid_submission_versions
 from apps.grading.models import Appeal, Grade
-from apps.grading.services import grading_submission_versions
+from apps.grading.services import active_makeups, grading_submission_versions
 from apps.plagiarism.models import ReviewAppeal
 from apps.plagiarism.review import resubmission_decisions
 
@@ -47,17 +47,25 @@ def overview_data(user, semester=None):
             version__submission__student=user, status="published", version__version_no=F("version__submission__latest_version_no"),
             version__submission__assignment__in=assignments,
         ).values_list("version__submission__assignment_id", flat=True))
+        published_ids.update(Grade.objects.filter(
+            recipient__student=user, recipient__assignment__in=assignments, status="published",
+        ).values_list("recipient__assignment_id", flat=True))
+        makeups = active_makeups().filter(
+            Q(recipient__student=user) | Q(version__submission__student=user)
+        ).annotate(work_id=Coalesce("recipient__assignment_id", "version__submission__assignment_id"))
         active_resubmissions = resubmission_decisions().filter(
             version__submission__student=user, resubmit_deadline__gte=timezone.now(),
             version__version_no=F("version__submission__latest_version_no"),
             version__submission__assignment__in=assignments,
         )
         resubmit_ids = set(active_resubmissions.values_list("version__submission__assignment_id", flat=True))
+        resubmit_ids.update(makeups.filter(work_id__in=assignments).values_list("work_id", flat=True))
+        makeup_due = makeups.filter(work_id=OuterRef("pk")).values("makeup_until")[:1]
         latest_resubmission_deadline = active_resubmissions.filter(
             version__submission__assignment_id=OuterRef("pk"),
         ).order_by("-resubmit_deadline").values("resubmit_deadline")[:1]
         pending = (assignments.filter(pk__in=resubmit_ids) | pending).annotate(
-            action_deadline=Coalesce(Subquery(latest_resubmission_deadline), F("deadline")),
+            action_deadline=Coalesce(Subquery(makeup_due), Subquery(latest_resubmission_deadline), F("deadline")),
         )
     return {"is_teacher": teacher, "overview_courses": courses, "overview_assignments": assignments,
             "overview_submissions": submissions, "pending_assignments": pending, "user": user,
@@ -68,7 +76,7 @@ def overview_data(user, semester=None):
 TEACHER_GRADING_LABELS = {"pending-grades": "待批改", "graded": "已批改"}
 
 
-TEACHER_STATUS_TONES = {"published": "blue", "pending-grades": "amber", "graded": "teal"}
+TEACHER_STATUS_TONES = {"published": "blue", "pending-grades": "amber", "graded": "muted", "draft": "amber"}
 
 
 def with_teacher_grading_state(assignments):
@@ -76,7 +84,16 @@ def with_teacher_grading_state(assignments):
     incomplete = latest_versions.filter(
         ~Q(grade__status=Grade.Status.PUBLISHED) | Q(requires_resubmission=True),
     )
-    completed = Exists(latest_versions) & ~Exists(incomplete)
+    submitted = Submission.objects.filter(
+        assignment_id=OuterRef("assignment_id"), student_id=OuterRef("student_id"), latest_version_no__isnull=False,
+    )
+    missing = AssignmentRecipient.objects.filter(
+        assignment_id=OuterRef("pk"), status="required",
+    ).filter(~Exists(submitted))
+    pending_missing = missing.filter(~Q(missing_grade__status="published") |
+                                     Q(missing_grade__makeup_until__gte=timezone.now()))
+    completed = ((Exists(latest_versions) | Exists(missing)) & ~Exists(incomplete) &
+                 ~Exists(pending_missing) & ~Exists(latest_versions.filter(grade__makeup_until__gte=timezone.now())))
     previous_release = Grade.objects.filter(
         version__submission__assignment_id=OuterRef("pk"),
         version__version_no__lt=F("version__submission__latest_version_no"), status=Grade.Status.PUBLISHED,
@@ -165,7 +182,8 @@ def teaching_task_queries(assignments):
         "pending-grades": with_teacher_grading_state(assignments).filter(grading_state="pending-grades"),
         "followup-submissions": followups,
         "grade-appeals": Appeal.objects.filter(
-            grade__version__submission__assignment__in=assignments, resolved_at__isnull=True,
+            Q(grade__version__submission__assignment__in=assignments) |
+            Q(grade__recipient__assignment__in=assignments), resolved_at__isnull=True,
         ),
         "review-appeals": ReviewAppeal.objects.filter(
             decision__version__submission__assignment__in=assignments, resolved_at__isnull=True,
@@ -191,28 +209,33 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         if data["is_teacher"]:
             context.update(self._teacher_context(data))
         else:
-            context.update(self._student_context(data))
+            context.update(self._student_context(data, self.request.GET))
         return context
 
     @staticmethod
-    def _student_context(data):
+    def _student_context(data, params):
         now = timezone.now()
         pending = data["pending_assignments"].filter(action_deadline__gte=now).order_by("action_deadline", "pk")
         upcoming = pending.filter(action_deadline__lte=now + timedelta(days=7))
+        pending_page = Paginator(pending, 5).get_page(params.get("pending_page"))
+        upcoming_page = Paginator(upcoming, 5).get_page(params.get("upcoming_page"))
         recent_submissions = list(
             data["overview_submissions"]
             .select_related("assignment", "assignment__course")
             .order_by("-latest_submitted_at")[:6]
         )
         grade_count = len(data["published_ids"] - data["resubmit_ids"])
-        awaiting_grade_count = len(data["submitted_ids"] - data["published_ids"] - data["resubmit_ids"])
+        unsubmitted = pending.exclude(pk__in=data["resubmit_ids"] | data["published_ids"])
         return {
-            "pending_count": pending.count(),
-            "student_pending_assignments": decorate_assignments(list(pending[:8]), data),
-            "student_upcoming_assignments": decorate_assignments(list(upcoming), data),
+            "pending_count": pending_page.paginator.count,
+            "pending_page": pending_page,
+            "upcoming_page": upcoming_page,
+            "student_pending_assignments": decorate_assignments(list(pending_page), data),
+            "student_upcoming_assignments": decorate_assignments(list(upcoming_page), data),
             "student_recent_submissions": recent_submissions,
             "student_published_grade_count": grade_count,
-            "student_awaiting_grade_count": awaiting_grade_count,
+            "student_unsubmitted_count": unsubmitted.count(),
+            "student_resubmit_count": len(data["resubmit_ids"]),
         }
 
     @staticmethod
@@ -313,11 +336,12 @@ class TeachingTaskListView(LoginRequiredMixin, TemplateView):
                 detail_url = reverse("plagiarism-review", args=[item.decision.result_id])
             else:
                 version = item.grade.version
-                detail_url = reverse("grade-page", args=[version.pk])
+                detail_url = item.grade.grading_url
+            owner = version.submission if version else item.grade.recipient
             rows.append({
-                "assignment": version.submission.assignment,
-                "student_name": get_display_name(version.submission.student),
-                "version_no": version.version_no,
+                "assignment": owner.assignment,
+                "student_name": get_display_name(owner.student),
+                "version_no": version.version_no if version else None,
                 "detail_url": detail_url,
                 "detail_label": "处理申诉",
             })
@@ -343,16 +367,19 @@ class StudentAppealListView(LoginRequiredMixin, TemplateView):
             assignment_path = f"{version_path}__submission__assignment"
             is_review = kind == "review-appeals"
             model = ReviewAppeal if is_review else Appeal
-            appeals = model.objects.filter(**{
+            condition = Q(**{
                 f"{version_path}__submission__student": user,
                 f"{assignment_path}__course__in": courses,
-            }).select_related(f"{assignment_path}__course")
+            })
+            if not is_review:
+                condition |= Q(grade__recipient__student=user, grade__recipient__assignment__course__in=courses)
+            appeals = model.objects.filter(condition).select_related(f"{assignment_path}__course")
             for appeal in appeals:
                 version = appeal.decision.version if is_review else appeal.grade.version
                 rows.append({
                     "appeal": appeal,
                     "version": version,
-                    "assignment": version.submission.assignment,
+                    "assignment": version.submission.assignment if version else appeal.grade.recipient.assignment,
                     "is_review": is_review,
                     "record_key": f"{kind}-{appeal.pk}",
                     "type_label": "查重申诉" if is_review else "成绩申诉",
@@ -382,8 +409,10 @@ class AssignmentListPageView(LoginRequiredMixin, TemplateView):
         status = self.request.GET.get("status", "").strip()
         if status not in {key for key, _ in options}:
             status = ""
-        if status == "todo":
+        if not data["is_teacher"]:
             open_work = data["pending_assignments"].filter(action_deadline__gte=timezone.now())
+            context["assignment_pending_count"] = open_work.count()
+        if status == "todo":
             queryset = queryset.filter(pk__in=open_work.values("pk"))
         if data["is_teacher"]:
             queryset = with_teacher_grading_state(queryset)
@@ -391,10 +420,6 @@ class AssignmentListPageView(LoginRequiredMixin, TemplateView):
         if status and status != "todo":
             items = [item for item in items if item.overview_key == status]
         page = Paginator(items, 20).get_page(self.request.GET.get("page"))
-        if not data["is_teacher"]:
-            context["assignment_pending_count"] = data["pending_assignments"].filter(
-                Q(deadline__gte=timezone.now()) | ~Q(late_policy=LatePolicy.REJECT) | Q(pk__in=data["resubmit_ids"]),
-            ).count()
         context.update({
             "assignment_page": page,
             "current_semester": semester,

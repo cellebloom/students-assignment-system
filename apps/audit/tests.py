@@ -27,6 +27,24 @@ class AuditLogPageTests(TestCase):
             detail={"code": "AUDIT-DEMO"},
         )
 
+    def test_course_creation_snapshot_and_legacy_lookup(self):
+        from apps.courses.models import Course
+        from apps.courses.services import create_course
+
+        self.client.force_login(self.admin)
+        course = create_course(actor=self.teacher, code="CS100", name="Computer Science", semester="2026秋")
+        Course.objects.filter(pk=course.pk).update(name="新名称", status="deleted")
+        legacy = Course.objects.create( teacher=self.teacher, code="AUDIT-DEMO", name="旧课程", semester="2025春")
+        self.log.target_id = str(legacy.pk)
+        self.log.save(update_fields=["target_id"])
+        for url in (self.url, reverse("admin-dashboard")):
+            response = self.client.get(url)
+            for value in ("Computer Science", "CS100 · 2026秋", legacy.name, "AUDIT-DEMO · 2025春"):
+                self.assertContains(response, value)
+            self.assertNotContains(response, "新名称")
+        for query in ("computer", "cs100", "旧课程"):
+            self.assertEqual(self.client.get(self.url, {"q": query}).context["log_page"].paginator.count, 1)
+
     def test_page_requires_login(self):
         response = self.client.get(self.url)
         self.assertRedirects(response, reverse("login") + "?next=" + self.url)

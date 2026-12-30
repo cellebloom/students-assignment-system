@@ -13,7 +13,7 @@
 <section class="panel">
   <div class="panel-heading"><h2>最近操作</h2><a href="{% url 'audit-logs' %}">全部日志 ↗</a></div>
   <div class="table-responsive"><table class="table"><thead><tr><th>操作人</th><th>操作内容</th><th>时间</th></tr></thead>
-  <tbody>{% for log in logs %}<tr><td>{{ log.actor }}</td><td>{{ log.label }}</td><td>{{ log.created_at|date:"m-d H:i" }}</td></tr>
+  <tbody>{% for log in logs %}<tr><td>{{ log.actor }}</td><td>{{ log.label }}{% if log.course_name %} <strong>《{{ log.course_name }}》</strong>{% endif %}{% if log.course_info %}<small class="d-block text-muted">{{ log.course_info }}</small>{% endif %}</td><td>{{ log.created_at|date:"m-d H:i" }}</td></tr>
   {% empty %}<tr><td colspan="3">暂无操作记录</td></tr>{% endfor %}</tbody></table></div>
 </section>
 <aside>

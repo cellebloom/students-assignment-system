@@ -41,6 +41,7 @@ class AssignmentUpdateSerializer(serializers.Serializer):
 
 class PublishSerializer(serializers.Serializer):
     confirm = serializers.BooleanField()
+    deadline = serializers.DateTimeField(required=False)
     exact_match_treatment = serializers.ChoiceField(choices=ExactMatchTreatment.choices, required=False, allow_blank=True)
 
     def validate_confirm(self, value):
